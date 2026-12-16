@@ -16,6 +16,7 @@
 @property(nonatomic) UIBarButtonItem *accountBtnItem;
 @property(nonatomic) BOOL isInitialVc;
 
+- (void)showProfiles;
 - (void)restoreHighlightedSelection;
 - (void)selectAccount:(UIButton *)sender;
 - (void)updateAccountInfo;

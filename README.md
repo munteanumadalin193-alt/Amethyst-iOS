@@ -1,3 +1,21 @@
+# Azalea for iOS
+
+This experimental fork builds on [Amethyst for iOS](https://github.com/AngelAuraMC/Amethyst-iOS). It has an independently written home screen and does not contain the Android Azalea Client or its APK. It is unaffiliated with the Android project. The original Amethyst documentation follows below.
+
+## Install a development build
+
+1. Open [Actions for this branch](https://github.com/munteanumadalin193-alt/Amethyst-iOS/actions?query=branch%3Aazalea-ios) while signed in to GitHub. Pick the latest successful **Azalea iOS IPA** run.
+2. Under **Artifacts**, download **Azalea-iOS**. Extract the ZIP in Files and select **Azalea-iOS.ipa** in SideStore. The build uses a separate bundle ID, so it starts with its own data.
+3. Use the account button, then choose or create a profile in **Profiles**. Select it in the bottom picker and tap **Play**. Running Java requires JIT. Installing the IPA alone does not enable JIT.
+
+## Development
+
+Push to `azalea-ios` to run the hosted macOS build. The workflow builds the full IPA using the repository Makefile and checks its ZIP integrity, app identity, launcher JARs, renderer and embedded Java runtimes. Those checks do not test sign-in, JIT or gameplay on a real iPhone.
+
+On a device, confirm that the profile and version on Home change with the picker. Reopen Profiles after visiting Controls, check portrait and landscape layout, and verify the JIT indicator after returning to the app. Report issues on this fork.
+
+---
+
 # Angel Aura Amethyst (iOS)
 [![Development build](https://github.com/AngelAuraMC/Amethyst-iOS/actions/workflows/development.yml/badge.svg?branch=main)](https://github.com/AngelAuraMC/Amethyst-iOS/actions/workflows/development.yml)
 [![Crowdin](https://badges.crowdin.net/angelauramc/localized.svg)](https://crowdin.com/project/angelauramc)

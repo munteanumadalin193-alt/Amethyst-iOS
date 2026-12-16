@@ -13,6 +13,9 @@ def validate(path):
         info = plistlib.loads(archive.read(root + "Info.plist"))
         if info["CFBundleIdentifier"] != "dev.munteanu.azalea" or info["CFBundleDisplayName"] != "Azalea":
             raise ValueError("Unexpected app identity")
+        executable = archive.read(root + info["CFBundleExecutable"])
+        if b"AzaleaHomeViewController" not in executable:
+            raise ValueError("Home screen missing from launcher binary")
         required = [info["CFBundleExecutable"], "libs/launcher.jar", "libs/lwjgl.jar",
                     "Frameworks/libmobileglues.dylib"]
         for version in (8, 17, 21, 25):

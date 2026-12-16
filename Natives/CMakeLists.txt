@@ -146,6 +146,7 @@ add_executable(AngelAuraAmethyst
   JavaGUIViewController.m
   LauncherMenuViewController.m
   LauncherNavigationController.m
+  AzaleaHomeViewController.m
   LauncherNewsViewController.m
   LauncherPreferences.m
   LauncherPreferencesViewController.m

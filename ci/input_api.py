@@ -68,3 +68,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 if re.search(' (KEY_W|KEY_F3|KEY_F5|KEY_LSHIFT|KEY_LEFT_SHIFT|PRESS|RELEASE|REPEAT|KEY_SPACE|KEY_A) =',line): print('BIND',line)
             if 'getKeyAction(' in title or 'public net.minecraft.client.input.KeyEvent(' in title or 'void handleKeyEvent(' in title:
                 print("BIND",title, [re.sub(r'^.*?: +','',line.strip(),count=1) for line in block.splitlines() if re.search('iconst|iload|Field |mod:|scancode:|key:|repeat:|KeyEvent.|valueOf',line)])
+    for cls in ['net.minecraft.client.KeyboardHandler','com.mojang.blaze3d.platform.SDLEventHandler','net.minecraft.client.input.CharacterEvent','net.minecraft.client.gui.screens.Screen']:
+        sub=subprocess.run(['javap','-classpath',jar,'-p','-c',cls],text=True,capture_output=True)
+        for block in sub.stdout.split('\n\n'):
+            title=block.splitlines()[0] if block else ''
+            if re.search(r'(?i)charTyped|charInput|character|TextInput|TextEditing|codepoint|insertText|paste',title):
+                print("TEXTAPI",title,[x.split('// ')[-1] for x in block.splitlines() if '// ' in x and ('Method ' in x or 'Field ' in x)][:25])

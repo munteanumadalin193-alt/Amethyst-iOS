@@ -32,3 +32,15 @@ with tempfile.TemporaryDirectory() as tmp:
             for line in out.splitlines():
                 if re.search(r'(?i)mouse|cursor|handle\(|windowid|onscroll|onmove|onbutton|screen;|getinstance\(|guiScaled|getWidth\(|getHeight\(|getWindow\(|pollEvent|eventWatch|sdlEvent|dispatchEvent',line):
                     print(line)
+    for cls in ['net.minecraft.client.MouseHandler','com.mojang.blaze3d.platform.SDLEventHandler','net.minecraft.client.input.MouseButtonInfo','com.mojang.blaze3d.platform.Window','net.minecraft.client.Minecraft']:
+        code=subprocess.check_output(['javap','-classpath',jar,'-p','-c',cls],text=True)
+        for block in code.split('\n\n'):
+            title=block.splitlines()[0] if block else ''
+            if cls.endswith(('.Window','.Minecraft')):
+                if re.search(r' (getWindow|handle|window|.*Screen|getWidth|getHeight|getScreenWidth|getScreenHeight|.*creenWidth|.*creenHeight|.*indowHandle|.*andle|execute|.*creen|.*idth|.*eight)\(',title):
+                    print("CALL", title)
+            elif re.search(r' (onMove|onButton|handleMouseButtonEvent|handleMouseMotionEvent|isLeftMouse|isRightMouse|isMiddleMouse|pollEvents|refreshMouseState)\(',title):
+                print("METHOD",title)
+                print("REFS", [s.split('// ')[-1] for s in block.splitlines() if '// ' in s and re.search('Field |Method ',s)][:48])
+                if 'isLeftMouse' in title or 'isRightMouse' in title or 'isMiddleMouse' in title or 'handleMouseButtonEvent' in title:
+                    print("CONSTANTS",re.findall(r'iconst_\w+|bipush +\d+|if_icmp\w+|ifeq|ifne',block))

@@ -339,6 +339,13 @@ assets:
 	fi
 	echo '[Amethyst v$(VERSION)] assets - end'
 
+ifeq ($(DETECTPLAT)-$(IOS)-$(PLATFORM),Darwin-0-2)
+.PHONY: jna_ios
+jna_ios:
+	bash ci/build_jna_ios.sh "$(BOOTJDK)/.."
+payload: jna_ios
+endif
+
 payload: native dep_mg java jre assets
 	echo '[Amethyst v$(VERSION)] payload - start'
 	$(call METHOD_DIRCHECK,$(WORKINGDIR)/AngelAuraAmethyst.app/libs)
@@ -347,6 +354,9 @@ payload: native dep_mg java jre assets
 	cp -R $(SOURCEDIR)/Natives/resources/en.lproj/LaunchScreen.storyboardc $(WORKINGDIR)/AngelAuraAmethyst.app/Base.lproj/ || exit 1
 	cp -R $(SOURCEDIR)/Natives/resources/* $(WORKINGDIR)/AngelAuraAmethyst.app/ || exit 1
 	cp $(WORKINGDIR)/*.dylib $(WORKINGDIR)/AngelAuraAmethyst.app/Frameworks/ || exit 1
+ifeq ($(DETECTPLAT)-$(IOS)-$(PLATFORM),Darwin-0-2)
+	cp $(WORKINGDIR)/jna-ios/JNA-Licenses.txt $(WORKINGDIR)/AngelAuraAmethyst.app/
+endif
 	cp -R $(SOURCEDIR)/JavaApp/libs/others/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
 	cp $(SOURCEDIR)/JavaApp/build/*.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
 	cp -R $(SOURCEDIR)/JavaApp/libs/caciocavallo/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo || exit 1

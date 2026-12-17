@@ -82,11 +82,11 @@
         NSArray<NSString *> *version = [versionStr componentsSeparatedByString:@"."];
         if ([library[@"name"] hasPrefix:@"net.java.dev.jna:jna:"]) {
             // Special handling for LabyMod 1.8.9 and Forge 1.12.2(?)
-            // we have libjnidispatch 5.13.0 in Frameworks directory
+            // Retain the legacy Java API floor. Newer games keep their own JNA JAR.
             uint32_t bundledVer = 5 << 16 | 13 << 8 | 0;
             uint32_t requiredVer = (char)version[0].intValue << 16 | (char)version[1].intValue << 8 | (char)version[2].intValue;
             if (requiredVer > bundledVer) {
-                NSLog(@"[MCDL] Warning: JNA version required by %@ is %@ > 5.13.0, skipping JNA replacement.", json[@"id"], versionStr);
+                NSLog(@"[MCDL] Keeping %@ game-provided JNA %@.", json[@"id"], versionStr);
                 continue;
             }
             library[@"name"] = @"net.java.dev.jna:jna:5.13.0";

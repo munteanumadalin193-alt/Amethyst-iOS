@@ -239,6 +239,15 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     margv[++margc] = "-Xms128M";
     margv[++margc] = [NSString stringWithFormat:@"-Xmx%dM", allocmem].UTF8String;
     margv[++margc] = [NSString stringWithFormat:@"-Djava.library.path=%@/Frameworks", NSBundle.mainBundle.bundlePath].UTF8String;
+    // JNA defaults to extracting a desktop library from the game JAR into Caches.
+    // Supply an iOS build from the signed app instead, including in LiveContainer.
+    NSString *frameworks = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks"];
+    if ([fm fileExistsAtPath:[frameworks stringByAppendingPathComponent:@"libjnidispatch.dylib"]]) {
+        margv[++margc] = [NSString stringWithFormat:@"-Djna.boot.library.path=%@", frameworks].UTF8String;
+        margv[++margc] = "-Djna.nosys=false";
+        margv[++margc] = "-Djna.noclasspath=true";
+        NSLog(@"[JavaLauncher] JNA dispatch configured for bundled iOS library in %@", frameworks);
+    }
     margv[++margc] = [NSString stringWithFormat:@"-Duser.dir=%@", gameDir].UTF8String;
     margv[++margc] = [NSString stringWithFormat:@"-Duser.home=%s", getenv("AME_HOME")].UTF8String;
     margv[++margc] = [NSString stringWithFormat:@"-Duser.timezone=%@", NSTimeZone.localTimeZone.name].UTF8String;

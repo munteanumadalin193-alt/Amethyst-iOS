@@ -1,5 +1,6 @@
 """Check the full SideStore package before uploading it."""
 import plistlib
+import struct
 import sys
 from zipfile import ZipFile
 
@@ -16,8 +17,27 @@ def validate(path):
         executable = archive.read(root + info["CFBundleExecutable"])
         if b"AzaleaHomeViewController" not in executable:
             raise ValueError("Home screen missing from launcher binary")
+        for flag in (b"-Djna.boot.library.path=", b"-Djna.noclasspath=true"):
+            if flag not in executable:
+                raise ValueError("Missing JNA startup configuration")
+        dispatch = archive.read(root + "Frameworks/libjnidispatch.dylib")
+        magic, cpu, _, kind, ncmds = struct.unpack_from("<5I", dispatch)
+        if (magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 6):
+            raise ValueError("JNA must be an ARM64 dylib")
+        offset, signed, ios = 32, False, False
+        for _ in range(ncmds):
+            cmd, size = struct.unpack_from("<II", dispatch, offset)
+            if cmd == 0x32:
+                ios = struct.unpack_from("<I", dispatch, offset + 8)[0] == 2
+            if cmd == 0x1D:
+                start, length = struct.unpack_from("<II", dispatch, offset + 8)
+                signed = start + length <= len(dispatch) and length > 0
+            offset += size
+        if not (ios and signed):
+            raise ValueError("JNA requires an iPhoneOS target and a code signature")
+        print("Verified ARM64 iOS JNA dispatcher with signature data")
         required = [info["CFBundleExecutable"], "libs/launcher.jar", "libs/lwjgl.jar",
-                    "Frameworks/libmobileglues.dylib"]
+                    "Frameworks/libmobileglues.dylib", "JNA-Licenses.txt"]
         for version in (8, 17, 21, 25):
             runtime = f"java_runtimes/java-{version}-openjdk/"
             required.extend([runtime + "release", runtime + "lib/libawt_xawt.dylib"])

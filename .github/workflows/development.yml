@@ -59,6 +59,18 @@ jobs:
           xcrun lipo -archs artifacts/Payload/AngelAuraAmethyst.app/AngelAuraAmethyst | grep -w arm64
           mv artifacts/org.angelauramc.amethyst-*-ios.ipa artifacts/Azalea-iOS.ipa
 
+      - name: Test JNA boot path with launcher agent on host
+        run: |
+          jar="$PWD/Natives/build/jna-ios/dist/jna.jar"
+          agent="$PWD/artifacts/Payload/AngelAuraAmethyst.app/libs/patchjna_agent.jar"
+          testdir="$RUNNER_TEMP/JNA test"
+          mkdir -p "$testdir"
+          member=$(unzip -Z1 "$jar" | grep -E 'darwin-x86-64/libjnidispatch\.(jnilib|dylib)$')
+          unzip -p "$jar" "$member" > "$testdir/libjnidispatch.dylib"
+          "$JAVA_HOME/bin/javac" -cp "$jar" -d "$testdir" ci/JnaSmoke.java
+          "$JAVA_HOME/bin/java" "-javaagent:$agent=" "-Djna.boot.library.path=$testdir" \
+            -Djna.nosys=false -Djna.noclasspath=true -cp "$testdir:$jar" JnaSmoke "$testdir/libjnidispatch.dylib"
+
       - name: Test existing and new Java preferences against the built app
         run: |
           xcrun --sdk macosx clang -fobjc-arc -framework Foundation ci/test_java_runtime.m -o "$RUNNER_TEMP/test_java_runtime"

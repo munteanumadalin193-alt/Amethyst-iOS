@@ -49,6 +49,11 @@ jobs:
           gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin" JOBS="$(sysctl -n hw.ncpu)"
           mv artifacts/org.angelauramc.amethyst-*-ios.ipa artifacts/Azalea-iOS.ipa
 
+      - name: Test existing and new Java preferences against the built app
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -framework Foundation ci/test_java_runtime.m -o "$RUNNER_TEMP/test_java_runtime"
+          "$RUNNER_TEMP/test_java_runtime" "$PWD/artifacts/Payload/AngelAuraAmethyst.app/java_runtimes"
+
       - name: Verify packaged launcher, Java runtimes and bundle identity
         run: python3 ci/check_ipa.py artifacts/Azalea-iOS.ipa
 

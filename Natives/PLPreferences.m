@@ -1,3 +1,4 @@
+#import "AZJavaRuntime.h"
 #import "LauncherPreferences.h"
 #import "PLPreferences.h"
 #import "UIKit+hook.h"
@@ -48,16 +49,7 @@
             @"gyroscope_sensitivity": @(100)
         }.mutableCopy,
         @"java": @{
-            @"java_homes": @{
-                @"0": @{
-                    @"1_16_5_older": @"8",
-                    @"1_17_newer": @"17",
-                    @"execute_jar": @"8"
-                }.mutableCopy,
-                @"8": @"internal",
-                @"17": @"internal",
-                @"21": @"internal"
-            }.mutableCopy,
+            @"java_homes": AZJavaHomes(nil),
             @"java_args": @"",
             @"env_variables": @"",
             @"auto_ram": @(!getEntitlementValue(@"com.apple.private.memorystatus")),
@@ -180,6 +172,10 @@
             pref[section][key] = value;
         }
     }
+    // Earlier releases only merged section keys, leaving Java 25 out of existing installs.
+    NSMutableDictionary *java = [pref[@"java"] mutableCopy];
+    java[@"java_homes"] = AZJavaHomes(java[@"java_homes"]);
+    pref[@"java"] = java;
     return pref;
 }
 

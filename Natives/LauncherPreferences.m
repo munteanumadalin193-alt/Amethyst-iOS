@@ -1,3 +1,4 @@
+#import "AZJavaRuntime.h"
 #import "config.h"
 #import "utils.h"
 #import "LauncherPreferences.h"
@@ -99,37 +100,14 @@ UIEdgeInsets getDefaultSafeArea() {
 #pragma mark Java runtime
 
 NSString* getSelectedJavaHome(NSString* defaultJRETag, int minVersion) {
-    NSDictionary *pref = getPrefObject(@"java.java_homes");
-    NSDictionary<NSString *, NSString *> *selected = pref[@"0"];
-    NSString *selectedVer = selected[defaultJRETag];
-    if (minVersion > selectedVer.intValue) {
-        NSArray *sortedVersions = [pref.allKeys valueForKeyPath:@"self.integerValue"];
-        sortedVersions = [sortedVersions sortedArrayUsingSelector:@selector(compare:)];
-        for (NSNumber *version in sortedVersions) {
-            if (version.intValue >= minVersion) {
-                selectedVer = version.stringValue;
-                break;
-            }
-        }
-        if (!selectedVer) {
-            NSLog(@"Error: requested Java >= %d was not installed!", minVersion);
-            return nil;
-        }
+    NSString *bundled = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"java_runtimes"];
+    NSString *external = [NSString stringWithFormat:@"%s/java_runtimes", getenv("AME_HOME")];
+    NSString *home = AZResolveJava(getPrefObject(@"java.java_homes"), defaultJRETag, minVersion,
+                                   bundled, external);
+    if (!home) {
+        NSLog(@"[JavaLauncher] No usable Java runtime >= %d for %@", minVersion, defaultJRETag);
     }
-
-    id selectedDir = pref[selectedVer];
-    if ([selectedDir isEqualToString:@"internal"]) {
-        selectedDir = [NSString stringWithFormat:@"%@/java_runtimes/java-%@-openjdk", NSBundle.mainBundle.bundlePath, selectedVer];
-    } else {
-        selectedDir = [NSString stringWithFormat:@"%s/java_runtimes/%@", getenv("AME_HOME"), selectedDir];
-    }
-
-    if ([NSFileManager.defaultManager fileExistsAtPath:selectedDir]) {
-        return selectedDir;
-    } else {
-        NSLog(@"Error: selected runtime for %@ does not exist: %@", defaultJRETag, selectedDir);
-        return nil;
-    }
+    return home;
 }
 
 #pragma mark Renderer

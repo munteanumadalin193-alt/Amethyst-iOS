@@ -8,7 +8,10 @@
 typedef struct { double x, y; int button; BOOL down; int mods; } PointerMessage;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t pending = PTHREAD_COND_INITIALIZER;
-static PointerMessage messages[256];
+enum { Capacity = 8192 };
+static PointerMessage messages[Capacity];
+static int first;
+#define EVENT(i) messages[(first+(i)) % Capacity]
 static int used;
 static BOOL ready;
 static unsigned char held[256];
@@ -21,33 +24,41 @@ static double px = 0.5, py = 0.5;
 @interface AzaleaGamePointer : NSObject <AzaleaPointerSink>
 @end
 @implementation AzaleaGamePointer
++ (BOOL)acceptsText {
+    pthread_mutex_lock(&mutex);
+    BOOL active = ready;
+    pthread_mutex_unlock(&mutex);
+    return active;
+}
 + (BOOL)submitX:(double)x y:(double)y button:(int)button down:(BOOL)down {
     pthread_mutex_lock(&mutex);
     if (!ready) { pthread_mutex_unlock(&mutex); return NO; }
     if (button == -1) {
         px = MIN(1.0,MAX(0.0,x));
         py = MIN(1.0,MAX(0.0,y));
-        if (used && messages[used-1].button == -1) --used;
+        if (used && EVENT(used-1).button == -1) --used;
     }
-    if (used == 256) {
-        memmove(messages,messages+1,255*sizeof(*messages));
+    if (used == Capacity) {
+        first = (first+1) % Capacity;
         --used;
     }
     // -1 absolute position, -2 keyboard, -3 relative look, -4 grab state poll.
-    if (button == -2) {
+    if (button == -5) {
+        EVENT(used++) = (PointerMessage){x,0,button,NO,0};
+    } else if (button == -2) {
         int scan = AzaleaScan((int)x);
         if (!scan) { pthread_mutex_unlock(&mutex); return NO; }
         if (held[scan] == down) { pthread_mutex_unlock(&mutex); return YES; }
         held[scan] = down;
-        messages[used++] = (PointerMessage){scan,AzaleaKeycode((int)x,scan),button,down,modifiers()};
+        EVENT(used++) = (PointerMessage){scan,AzaleaKeycode((int)x,scan),button,down,modifiers()};
     } else if (button == -3) {
-        if (used && messages[used-1].button == -3) {
-            x += messages[--used].x;
-            y += messages[used].y;
+        if (used && EVENT(used-1).button == -3) {
+            x += EVENT(--used).x;
+            y += EVENT(used).y;
         }
-        messages[used++] = (PointerMessage){x,y,button,NO,modifiers()};
+        EVENT(used++) = (PointerMessage){x,y,button,NO,modifiers()};
     } else {
-        messages[used++] = (PointerMessage){px,py,button,down,modifiers()};
+        EVENT(used++) = (PointerMessage){px,py,button,down,modifiers()};
     }
     pthread_cond_signal(&pending);
     pthread_mutex_unlock(&mutex);
@@ -96,8 +107,9 @@ JNIEXPORT void JNICALL Java_net_kdt_patchjna_AzaleaPointer_take(JNIEnv *env, jcl
         (*env)->SetDoubleArrayRegion(env,output,0,5,idle);
         return;
     }
-    PointerMessage event = messages[0];
-    memmove(messages,messages+1,(--used)*sizeof(*messages));
+    PointerMessage event = EVENT(0);
+    first = (first+1) % Capacity;
+    --used;
     pthread_mutex_unlock(&mutex);
     jdouble values[] = {event.x,event.y,event.button,event.down,event.mods};
     (*env)->SetDoubleArrayRegion(env,output,0,5,values);

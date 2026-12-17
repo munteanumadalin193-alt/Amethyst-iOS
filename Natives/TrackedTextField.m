@@ -29,10 +29,12 @@ extern bool isUseStackQueueCall;
 // workaround pasted text not being caught
 - (void)paste:(id)sender {
     [super paste:sender];
+    if (self.azaleaDirectText) return; // editingChanged handles paste once
     [self sendText:UIPasteboard.generalPasteboard.string];
 }
 
 - (void)sendText:(NSString *)text {
+    if (self.azaleaDirectText) return;
     for (int i = 0; i < text.length; i++) {
         // Directly convert unichar to jchar since both are in UTF-16 encoding.
         unichar theChar = [text characterAtIndex:i];
@@ -88,6 +90,11 @@ extern bool isUseStackQueueCall;
 }
 
 - (void)deleteBackward {
+    if (self.azaleaDirectText) {
+        if (self.markedTextRange) [super deleteBackward];
+        else [self sendMultiBackspaces:1];
+        return;
+    }
     if (self.text.length > 1) {
         // Keep the first character (a space)
         [super deleteBackward];
@@ -106,6 +113,7 @@ extern bool isUseStackQueueCall;
 
 // Old name: insertText
 - (NSRange)insertFilteredText:(NSString *)text {
+    if (self.azaleaDirectText) return [super insertFilteredText:text];
     int cursorPos = [super offsetFromPosition:self.beginningOfDocument toPosition:self.selectedTextRange.start];
 
     int off = self.lastTextPos - cursorPos;
@@ -126,6 +134,7 @@ extern bool isUseStackQueueCall;
 
 - (id)replaceRangeWithTextWithoutClosingTyping:(UITextRange *)range replacementText:(NSString *)text
 {
+    if (self.azaleaDirectText) return [super replaceRangeWithTextWithoutClosingTyping:range replacementText:text];
     int oldLength = [super offsetFromPosition:range.start toPosition:range.end];
 
     // Delete the range of needs for autocompletion
@@ -139,6 +148,7 @@ extern bool isUseStackQueueCall;
 }
 
 - (void)setAttributedMarkedText:(NSAttributedString *)markedText selectedRange:(NSRange)selectedRange {
+    if (self.azaleaDirectText) { [super setAttributedMarkedText:markedText selectedRange:selectedRange]; return; }
     // Delete the marked range
     NSInteger markedLength = [self offsetFromPosition:self.markedTextRange.start toPosition:self.markedTextRange.end];
     [self sendMultiBackspaces:markedLength];

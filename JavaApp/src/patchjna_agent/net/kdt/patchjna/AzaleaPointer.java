@@ -8,7 +8,7 @@ public final class AzaleaPointer {
     private static final AtomicBoolean started = new AtomicBoolean();
     private static native void enable(boolean on);
     private static native void grab(boolean value);
-    private Method keyPress, grabbed;
+    private Method keyPress, grabbed, textInput;
     private Field keyboard;
     private Constructor<?> keyEvent;
     private boolean lastGrab;
@@ -42,6 +42,13 @@ public final class AzaleaPointer {
             keyPress = keyboard.getType().getMethod("keyPress", long.class,int.class,event);
         } catch (ReflectiveOperationException ex) {
             System.err.println("[AzaleaInput] Keyboard unavailable: " + ex);
+        }
+        if (keyboard != null) {
+            try {
+                textInput = keyboard.getType().getMethod("textInput", long.class, String.class);
+            } catch (ReflectiveOperationException ex) {
+                System.err.println("[AzaleaInput] Text input unavailable: " + ex);
+            }
         }
     }
 
@@ -92,6 +99,16 @@ public final class AzaleaPointer {
                     }
                 }
                 if (button == -4) return;
+                if (button == -5) {
+                    if (textInput != null) {
+                        try {
+                            textInput.invoke(keyboard.get(game), id, new String(Character.toChars((int)u)));
+                        } catch (ReflectiveOperationException ex) {
+                            System.err.println("[AzaleaInput] Text delivery failed: " + ex.getClass().getName());
+                        }
+                    }
+                    return;
+                }
                 if (button == -2) {
                     if (keyPress != null) {
                         Object event = keyEvent.newInstance((int)u,(int)v,mods,false);

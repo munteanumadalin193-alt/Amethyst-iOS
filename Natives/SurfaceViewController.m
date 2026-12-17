@@ -192,6 +192,7 @@ static GameSurfaceView* pojavWindow;
     self.inputTextField = [[TrackedTextField alloc] initWithFrame:CGRectMake(0, -32.0, self.view.frame.size.width, 30.0)];
     self.inputTextField.backgroundColor = UIColor.secondarySystemBackgroundColor;
     self.inputTextField.delegate = self;
+    [self.inputTextField addTarget:self action:@selector(azaleaTextChanged:) forControlEvents:UIControlEventEditingChanged];
     self.inputTextField.font = [UIFont fontWithName:@"Menlo-Regular" size:20];
     self.inputTextField.clearsOnBeginEditing = YES;
     self.inputTextField.textAlignment = NSTextAlignmentCenter;
@@ -585,8 +586,8 @@ static GameSurfaceView* pojavWindow;
             self.inputTextField.alpha = 1.0f;
         } else {
             [self.inputTextField becomeFirstResponder];
-            // Insert an undeletable space
-            self.inputTextField.text = @" ";
+            // Legacy input uses an undeletable space
+            self.inputTextField.text = self.inputTextField.azaleaDirectText ? @"" : @" ";
         }
     }
 }
@@ -860,10 +861,33 @@ static GameSurfaceView* pojavWindow;
 
 #pragma mark - Input view stuff
 
+- (BOOL)textFieldShouldBeginEditing:(UITextField *)field {
+    if (field == self.inputTextField) {
+        BOOL direct = AzaleaTextReady();
+        self.inputTextField.azaleaDirectText = direct;
+        if (direct) {
+            field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+            field.autocorrectionType = UITextAutocorrectionTypeNo;
+            field.smartQuotesType = UITextSmartQuotesTypeNo;
+            field.smartDashesType = UITextSmartDashesTypeNo;
+            field.smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
+        }
+    }
+    return YES;
+}
+
+// Only committed edits reach Minecraft. Programmatic resets do not emit editingChanged.
+- (void)azaleaTextChanged:(TrackedTextField *)field {
+    if (!field.azaleaDirectText || field.markedTextRange) return;
+    NSString *text = field.text;
+    AzaleaText(text);
+    field.text = @"";
+}
+
 -(BOOL)textFieldShouldReturn:(UITextField *)textField {
     CallbackBridge_nativeSendKey(GLFW_KEY_ENTER, 0, 1, 0);
     CallbackBridge_nativeSendKey(GLFW_KEY_ENTER, 0, 0, 0);
-    textField.text = @" ";
+    textField.text = self.inputTextField.azaleaDirectText ? @"" : @" ";
     return YES;
 }
 
@@ -882,8 +906,8 @@ static GameSurfaceView* pojavWindow;
                             self.inputTextField.alpha = 1.0f;
                         } else {
                             [self.inputTextField becomeFirstResponder];
-                            // Insert an undeletable space
-                            self.inputTextField.text = @" ";
+                            // Legacy input uses an undeletable space
+                            self.inputTextField.text = self.inputTextField.azaleaDirectText ? @"" : @" ";
                         }
                     }
                     break;

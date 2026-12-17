@@ -31,7 +31,12 @@ public class Minecraft {
     static final Minecraft game = new Minecraft();
     public Minecraft mouseHandler = this, keyboardHandler = this;
     static int keys, looks;
-    static int[] expected = {225,26,26,225,60,60,62,62,4,4,22,22,7,7,44,44};
+    static int[] expected = {225,26,26,225,60,60,62,62,4,4,22,22,7,7,44,44,42,42,40,40};
+    static StringBuilder typed = new StringBuilder();
+    public void textInput(long window, String text) {
+        if (window!=702 || keys!=16) throw new AssertionError("text ordering");
+        typed.append(text);
+    }
     public boolean isMouseGrabbed() { return clicks==2; }
     public void keyPress(long win, int action, net.minecraft.client.input.KeyEvent event) {
         if (win!=702 || event.scan!=expected[keys] || (keys<3 ? 1 : 0)!=event.mods)
@@ -70,6 +75,9 @@ public class Minecraft {
             if(job==null) throw new AssertionError("lost input");
             job.run();
         }
+        if (!typed.toString().equals("Hello /ț😀 play.example.net:25565"))
+            throw new AssertionError("typed text mismatch");
+        System.out.println("Passed Java agent text, Unicode, address paste, backspace and return");
         System.out.println("Passed Java agent + JNI mouse, camera, WASD, Shift, F3, F5 and space delivery");
     }
 }
@@ -96,6 +104,13 @@ JNIEXPORT jboolean JNICALL Java_net_minecraft_client_Minecraft_simulate(JNIEnv *
             AzaleaSubmit(keys[i],0,-2,NO);
         }
         AzaleaSubmit(12,-9,-3,NO);
+        if (!AzaleaText(@"H")) abort();
+        AzaleaText(@"ello /ț😀 ");
+        AzaleaText(@"play.example.net:25565\r\n");
+        AzaleaSubmit(259,0,-2,YES);
+        AzaleaSubmit(259,0,-2,NO);
+        AzaleaSubmit(257,0,-2,YES);
+        AzaleaSubmit(257,0,-2,NO);
         return JNI_TRUE;
     }
 }

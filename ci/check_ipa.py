@@ -36,8 +36,29 @@ def validate(path):
         if not (ios and signed):
             raise ValueError("JNA requires an iPhoneOS target and a code signature")
         print("Verified ARM64 iOS JNA dispatcher with signature data")
-        required = [info["CFBundleExecutable"], "libs/launcher.jar", "libs/lwjgl.jar",
+        required = [info["CFBundleExecutable"], "libs/launcher.jar", "libs/lwjgl-333/lwjgl.jar",
+                    "libs/lwjgl-341/lwjgl.jar", "LWJGL-Notices.txt",
+                    "Frameworks/libspirv-cross-c-shared.0.dylib",
                     "Frameworks/libmobileglues.dylib", "JNA-Licenses.txt"]
+        for lib in ("libSDL3", "liblwjgl", "liblwjgl_stb", "liblwjgl_spng"):
+            name = root + "Frameworks/lwjgl-341/" + lib + ".dylib"
+            data = archive.read(name)
+            magic, cpu, _, kind, count = struct.unpack_from("<5I", data)
+            if (magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 6):
+                raise ValueError(f"Expected ARM64 dylib: {lib}")
+            offset, ios, signed = 32, False, False
+            for _ in range(count):
+                cmd, size = struct.unpack_from("<II", data, offset)
+                if cmd == 0x32:
+                    ios = struct.unpack_from("<I", data, offset + 8)[0] == 2
+                elif cmd == 0x25:
+                    ios = True
+                elif cmd == 0x1D:
+                    start, length = struct.unpack_from("<II", data, offset + 8)
+                    signed = start + length <= len(data) and length > 0
+                offset += size
+            if not (ios and signed):
+                raise ValueError(f"Expected signed iPhoneOS library: {lib}")
         for version in (8, 17, 21, 25):
             runtime = f"java_runtimes/java-{version}-openjdk/"
             required.extend([runtime + "release", runtime + "lib/libawt_xawt.dylib"])

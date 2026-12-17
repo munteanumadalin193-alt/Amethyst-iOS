@@ -59,6 +59,18 @@ jobs:
           xcrun lipo -archs artifacts/Payload/AngelAuraAmethyst.app/AngelAuraAmethyst | grep -w arm64
           mv artifacts/org.angelauramc.amethyst-*-ios.ipa artifacts/Azalea-iOS.ipa
 
+      - name: Check Fabric 26.4 and legacy LWJGL selection and Java bindings
+        run: |
+          app="$PWD/artifacts/Payload/AngelAuraAmethyst.app"
+          xcrun --sdk macosx clang -fobjc-arc -framework Foundation ci/test_lwjgl.m -o "$RUNNER_TEMP/test_lwjgl"
+          "$RUNNER_TEMP/test_lwjgl" "$app/libs"
+          "$JAVA_HOME/bin/javac" -d "$RUNNER_TEMP" ci/LwjglSmoke.java
+          for v in 333 341; do
+            "$JAVA_HOME/bin/java" -Xverify:all -cp "$RUNNER_TEMP:$app/libs/*:$app/libs/lwjgl-$v/lwjgl.jar" LwjglSmoke "$v"
+          done
+          nm -gU "$app/Frameworks/libspirv-cross-c-shared.0.dylib" | grep ' _spvc_get_version$'
+          nm -gU "$app/Frameworks/lwjgl-341/libSDL3.dylib" | grep ' _SDL_GetPlatform$'
+
       - name: Test JNA boot path with launcher agent on host
         run: |
           jar="$PWD/Natives/build/jna-ios/dist/jna.jar"

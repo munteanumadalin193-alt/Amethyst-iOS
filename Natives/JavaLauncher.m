@@ -13,6 +13,7 @@
 
 #import "ios_uikit_bridge.h"
 #import "JavaLauncher.h"
+#import "AzaleaLWJGL.h"
 #import "LauncherPreferences.h"
 #import "MinecraftOptionUtils.h"
 #import "PLLogOutputView.h"
@@ -238,10 +239,21 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     }
     margv[++margc] = "-Xms128M";
     margv[++margc] = [NSString stringWithFormat:@"-Xmx%dM", allocmem].UTF8String;
-    margv[++margc] = [NSString stringWithFormat:@"-Djava.library.path=%@/Frameworks", NSBundle.mainBundle.bundlePath].UTF8String;
+    NSString *librariesPath = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"libs"];
+    NSString *frameworks = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks"];
+    BOOL modern = AzaleaNeedsModernLWJGL(launchTarget) &&
+        [fm fileExistsAtPath:[librariesPath stringByAppendingPathComponent:@"lwjgl-341/lwjgl.jar"]];
+    NSString *nativePath = frameworks;
+    if (modern) {
+        nativePath = [NSString stringWithFormat:@"%@/lwjgl-341:%@", frameworks, frameworks];
+        margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.librarypath=%@", nativePath].UTF8String;
+        margv[++margc] = "-Dorg.lwjgl.spvc.libname=spirv-cross-c-shared.0";
+        margv[++margc] = "-Dorg.lwjgl.sdl.libname=SDL3";
+    }
+    NSLog(@"[JavaLauncher] LWJGL %@", modern ? @"3.4.1 (SPVC + SDL3)" : @"3.3.3");
+    margv[++margc] = [NSString stringWithFormat:@"-Djava.library.path=%@", nativePath].UTF8String;
     // JNA defaults to extracting a desktop library from the game JAR into Caches.
     // Supply an iOS build from the signed app instead, including in LiveContainer.
-    NSString *frameworks = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks"];
     if ([fm fileExistsAtPath:[frameworks stringByAppendingPathComponent:@"libjnidispatch.dylib"]]) {
         margv[++margc] = [NSString stringWithFormat:@"-Djna.boot.library.path=%@", frameworks].UTF8String;
         margv[++margc] = "-Djna.nosys=false";
@@ -267,7 +279,6 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.opengl.libname=%s", glLibName].UTF8String;
     }
 
-    NSString *librariesPath = [NSString stringWithFormat:@"%@/libs", NSBundle.mainBundle.bundlePath];
     margv[++margc] = [NSString stringWithFormat:@"-javaagent:%@/patchjna_agent.jar=", librariesPath].UTF8String;
     if(getPrefBool(@"general.cosmetica")) {
         margv[++margc] = [NSString stringWithFormat:@"-javaagent:%@/arc_dns_injector.jar=23.95.137.176", librariesPath].UTF8String;
@@ -367,7 +378,7 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     init_loadCustomJvmFlags(&margc, (const char **)margv);
     NSLog(@"[Init] Found JLI lib");
 
-    NSString *classpath = [NSString stringWithFormat:@"%@/*", librariesPath];
+    NSString *classpath = AzaleaClasspath(librariesPath, modern);
     if (launchJar) {
         classpath = [classpath stringByAppendingFormat:@":%@", launchTarget];
     }

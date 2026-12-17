@@ -359,6 +359,9 @@ ifeq ($(DETECTPLAT)-$(IOS)-$(PLATFORM),Darwin-0-2)
 endif
 	cp -R $(SOURCEDIR)/JavaApp/libs/others/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
 	cp $(SOURCEDIR)/JavaApp/build/*.jar $(WORKINGDIR)/AngelAuraAmethyst.app/libs/ || exit 1
+ifeq ($(DETECTPLAT)-$(IOS)-$(PLATFORM),Darwin-0-2)
+	python3 ci/bundle_lwjgl.py "$(WORKINGDIR)/AngelAuraAmethyst.app"
+endif
 	cp -R $(SOURCEDIR)/JavaApp/libs/caciocavallo/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo || exit 1
 	cp -R $(SOURCEDIR)/JavaApp/libs/caciocavallo17/* $(WORKINGDIR)/AngelAuraAmethyst.app/libs_caciocavallo17 || exit 1
 	$(call METHOD_DIRCHECK,$(OUTPUTDIR)/Payload)

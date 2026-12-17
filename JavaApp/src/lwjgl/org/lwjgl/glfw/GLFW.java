@@ -805,6 +805,10 @@ public class GLFW
 
     public static void glfwInitHint(int hint, int value) { }
 
+    public static boolean glfwPlatformSupported(int platform) {
+        return platform == GLFW_ANY_PLATFORM || platform == glfwGetPlatform();
+    }
+
     public static int glfwGetPlatform() {
         return GLFW_PLATFORM_X11;
     }

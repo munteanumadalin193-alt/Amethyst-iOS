@@ -9,13 +9,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: azalea-ios-${{ github.ref }}
+  group: azalea-ios-intel-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build SideStore IPA
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 55
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -31,7 +31,7 @@ jobs:
         with:
           distribution: zulu
           java-version: '8'
-          architecture: aarch64
+          architecture: x64
 
       - name: Check build tools
         run: |
@@ -47,6 +47,7 @@ jobs:
       - name: Compile launcher and package full iOS build
         run: |
           gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin" JOBS="$(sysctl -n hw.ncpu)"
+          xcrun lipo -verify_arch arm64 artifacts/Payload/AngelAuraAmethyst.app/AngelAuraAmethyst
           mv artifacts/org.angelauramc.amethyst-*-ios.ipa artifacts/Azalea-iOS.ipa
 
       - name: Test existing and new Java preferences against the built app

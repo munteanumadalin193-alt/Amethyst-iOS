@@ -11,6 +11,9 @@ public class PatchJNAAgent implements ClassFileTransformer {
     public byte[] transform(ClassLoader loader, String className, Class<?> classBeingRedefined,
     ProtectionDomain protectionDomain, byte[] classfileBuffer) throws IllegalClassFormatException {
         byte[] transformeredByteCode = classfileBuffer;
+        if ("com/mojang/blaze3d/platform/SDLEventHandler".equals(className) && Boolean.getBoolean("azalea.gameMouse")) {
+            AzaleaPointer.start(loader);
+        }
         if ("com/mojang/blaze3d/platform/MacosUtil".equals(className)) {
             try {
                 return patchMacosMenu(classfileBuffer);

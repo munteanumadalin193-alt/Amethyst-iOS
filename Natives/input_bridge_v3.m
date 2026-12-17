@@ -10,6 +10,7 @@
 #import <UIKit/UIKit.h>
 #import "AppDelegate.h"
 #import "SurfaceViewController.h"
+#import "AzaleaGamePointer.h"
 #import "MinecraftOptionUtils.h"
 
 #include <assert.h>
@@ -572,6 +573,7 @@ void CallbackBridge_nativeSendKey(int key, int scancode, int action, int mods) {
 }
 
 void CallbackBridge_nativeSendMouseButton(int button, int action, int mods) {
+    if (AzaleaSubmit(0, 0, button, action != 0)) return;
     if (AzaleaSDLClick(button, action)) return;
     if (isInputReady) {
         if (button == -1) {

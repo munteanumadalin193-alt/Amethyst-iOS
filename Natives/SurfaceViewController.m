@@ -17,6 +17,7 @@
 #import "MinecraftResourceUtils.h"
 #import "PLProfiles.h"
 #import "SurfaceViewController.h"
+#import "AzaleaGamePointer.h"
 #import "TrackedTextField.h"
 #import "UIKit+hook.h"
 #import "ios_uikit_bridge.h"
@@ -520,6 +521,12 @@ static GameSurfaceView* pojavWindow;
     return touch == nil || touch.phase == UITouchPhaseEnded || touch.phase == UITouchPhaseCancelled;
 }
 
+- (BOOL)submitMenuPoint:(CGPoint)point {
+    CGSize size = self.surfaceView.bounds.size;
+    if (size.width <= 0 || size.height <= 0) return NO;
+    return AzaleaSubmit(point.x / size.width, point.y / size.height, -1, NO);
+}
+
 - (void)sendTouchPoint:(CGPoint)location withEvent:(int)event
 {
     CGFloat screenScale = self.screenScale;
@@ -538,10 +545,12 @@ static GameSurfaceView* pojavWindow;
             virtualMouseFrame.origin.y = clamp(virtualMouseFrame.origin.y, 0, self.surfaceView.frame.size.height);
             lastVirtualMousePoint = location;
             self.mousePointerView.frame = virtualMouseFrame;
+            if ([self submitMenuPoint:virtualMouseFrame.origin]) return;
             CallbackBridge_nativeSendCursorPos(event, virtualMouseFrame.origin.x * screenScale, virtualMouseFrame.origin.y * screenScale);
             return;
         }
         lastVirtualMousePoint = location;
+        if ([self submitMenuPoint:location]) return;
     }
     CallbackBridge_nativeSendCursorPos(event, location.x * screenScale, location.y * screenScale);
 }
@@ -703,11 +712,13 @@ static GameSurfaceView* pojavWindow;
     // A recognized menu tap can move more than the legacy 2-point threshold.
     // Use the visible cursor hotspot in trackpad mode, or the finger in direct mode.
     if (sender.state == UIGestureRecognizerStateRecognized && !isGrabbing &&
-        getenv("AZALEA_SDL_INPUT") && (virtualMouseEnabled || self.enableMouseGestures)) {
+        (NSClassFromString(@"AzaleaGamePointer") || getenv("AZALEA_SDL_INPUT")) && (virtualMouseEnabled || self.enableMouseGestures)) {
         CGPoint point = virtualMouseEnabled ? self.mousePointerView.frame.origin :
             [sender locationInView:self.rootView];
         CGFloat scale = self.screenScale * resolutionScale;
-        CallbackBridge_nativeSendCursorPos(ACTION_MOVE, point.x * scale, point.y * scale);
+        if (![self submitMenuPoint:point]) {
+            CallbackBridge_nativeSendCursorPos(ACTION_MOVE, point.x * scale, point.y * scale);
+        }
         CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, 1, 0);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, 0, 0);

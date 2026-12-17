@@ -24,7 +24,7 @@ def validate(path):
                     "libs/lwjgl-341/lwjgl.jar", "LWJGL-Notices.txt",
                     "Frameworks/libspirv-cross-c-shared.0.dylib",
                     "Frameworks/libmobileglues.dylib", "JNA-Licenses.txt"]
-        for lib in ("libjnidispatch", "libspirv-cross-c-shared.0", "lwjgl-341/libSDL3", "lwjgl-341/libAzaleaSDL",
+        for lib in ("libAzaleaPointer", "libjnidispatch", "libspirv-cross-c-shared.0", "lwjgl-341/libSDL3", "lwjgl-341/libAzaleaSDL",
                     "lwjgl-341/liblwjgl", "lwjgl-341/liblwjgl_stb", "lwjgl-341/libshaderc",
                     "lwjgl-341/libSPIRVTools"):
             name = root + "Frameworks/" + lib + ".dylib"

@@ -1,0 +1,73 @@
+#!/bin/bash
+set -euo pipefail
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/classes"
+cat > "$work/MouseButtonInfo.java" <<'JAVA'
+package net.minecraft.client.input;
+public class MouseButtonInfo {
+    public final int code;
+    public MouseButtonInfo(int code, int mods) { this.code=code; }
+}
+JAVA
+cat > "$work/SDLEventHandler.java" <<'JAVA'
+package com.mojang.blaze3d.platform;
+public class SDLEventHandler {}
+JAVA
+cat > "$work/Minecraft.java" <<'JAVA'
+package net.minecraft.client;
+import net.minecraft.client.input.MouseButtonInfo;
+import java.util.concurrent.*;
+public class Minecraft {
+    static final Minecraft game = new Minecraft();
+    public Minecraft mouseHandler = this;
+    static BlockingQueue<Runnable> tasks = new LinkedBlockingQueue<>();
+    public static Minecraft getInstance() { return game; }
+    public Minecraft getWindow() { return game; }
+    public void execute(Runnable job) { tasks.add(job); }
+    public long handle() { return 702; }
+    public int getScreenWidth() { return 900; }
+    public int getScreenHeight() { return 400; }
+    static int clicks, moves;
+    public void onMove(long window,double x,double y,double dx,double dy) {
+        if (window!=702 || x!=450 || y!=180) throw new AssertionError("position");
+        moves++;
+    }
+    public void onButton(long window, MouseButtonInfo info, int down) {
+        if (window!=702 || info.code!=1 || down!=1-clicks || moves==0) throw new AssertionError("button");
+        clicks++;
+    }
+    static native boolean simulate();
+    public static void main(String[] args) throws Exception {
+        System.loadLibrary("AzaleaPointer");
+        Class.forName("com.mojang.blaze3d.platform.SDLEventHandler");
+        for (int i=0; !simulate(); i++) {
+            if(i>200) throw new AssertionError("queue not ready");
+            Thread.sleep(10);
+        }
+        while (clicks<2) {
+            Runnable job=tasks.poll(3,TimeUnit.SECONDS);
+            if(job==null) throw new AssertionError("lost input");
+            job.run();
+        }
+        System.out.println("Passed Java agent + JNI mouse delivery");
+    }
+}
+JAVA
+cat > "$work/submit.m" <<'OBJC'
+#import "AzaleaGamePointer.h"
+#include <jni.h>
+JNIEXPORT jboolean JNICALL Java_net_minecraft_client_Minecraft_simulate(JNIEnv *env,jclass cls) {
+    @autoreleasepool {
+        if (!AzaleaSubmit(.5,.45,-1,NO)) return JNI_FALSE;
+        AzaleaSubmit(0,0,0,YES);
+        AzaleaSubmit(0,0,0,NO);
+        return JNI_TRUE;
+    }
+}
+OBJC
+xcrun --sdk macosx clang -fobjc-arc -framework Foundation -dynamiclib \
+    -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -INatives \
+    Natives/AzaleaGamePointer.m "$work/submit.m" -o "$work/libAzaleaPointer.dylib"
+"$JAVA_HOME/bin/javac" -d "$work/classes" "$work"/*.java
+"$JAVA_HOME/bin/java" "-javaagent:$1" -Dazalea.gameMouse=true "-Djava.library.path=$work" -cp "$work/classes" net.minecraft.client.Minecraft

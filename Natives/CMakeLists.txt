@@ -86,6 +86,9 @@ target_link_libraries(AFNetworking
   "-framework UIKit"
 )
 
+add_library(AzaleaPointer SHARED AzaleaGamePointer.m)
+target_link_libraries(AzaleaPointer "-framework Foundation")
+
 # MinecraftAccount JNI
 add_library(AmethystAccountJNI SHARED
   authenticator/MinecraftAccountJNI.m

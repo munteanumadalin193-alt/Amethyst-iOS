@@ -80,6 +80,7 @@ jobs:
       - name: Check Fabric 26.4 and legacy LWJGL selection and Java bindings
         run: |
           app="$PWD/artifacts/Payload/AngelAuraAmethyst.app"
+          bash ci/test_direct.sh "$app/libs/patchjna_agent.jar"
           xcrun --sdk macosx clang -fobjc-arc -framework Foundation ci/test_lwjgl.m -o "$RUNNER_TEMP/test_lwjgl"
           "$RUNNER_TEMP/test_lwjgl" "$app/libs"
           "$JAVA_HOME/bin/javac" -d "$RUNNER_TEMP" ci/LwjglSmoke.java

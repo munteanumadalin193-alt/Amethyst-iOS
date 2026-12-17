@@ -35,6 +35,8 @@ jobs:
 
       - name: Check build tools
         run: |
+          clang -std=c11 -Wall -Werror ci/test_mouse.c -o "$RUNNER_TEMP/test_mouse"
+          "$RUNNER_TEMP/test_mouse"
           brew install make
           # Homebrew no longer provides Intel bottles for ldid and its dependencies.
           # Verify the pinned macOS tool before putting it on the build PATH.

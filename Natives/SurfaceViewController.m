@@ -700,6 +700,20 @@ static GameSurfaceView* pojavWindow;
         }
     }
     
+    // A recognized menu tap can move more than the legacy 2-point threshold.
+    // Use the visible cursor hotspot in trackpad mode, or the finger in direct mode.
+    if (sender.state == UIGestureRecognizerStateRecognized && !isGrabbing &&
+        getenv("AZALEA_SDL_INPUT") && (virtualMouseEnabled || self.enableMouseGestures)) {
+        CGPoint point = virtualMouseEnabled ? self.mousePointerView.frame.origin :
+            [sender locationInView:self.rootView];
+        CGFloat scale = self.screenScale * resolutionScale;
+        CallbackBridge_nativeSendCursorPos(ACTION_MOVE, point.x * scale, point.y * scale);
+        CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, 1, 0);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, 0, 0);
+        });
+        return;
+    }
     if (!self.shouldTriggerClick) return;
 
     if (sender.state == UIGestureRecognizerStateRecognized) {

@@ -68,8 +68,7 @@ jobs:
           for v in 333 341; do
             "$JAVA_HOME/bin/java" -Xverify:all -cp "$RUNNER_TEMP:$app/libs/*:$app/libs/lwjgl-$v/lwjgl.jar" LwjglSmoke "$v"
           done
-          nm -gU "$app/Frameworks/libspirv-cross-c-shared.0.dylib" | grep ' _spvc_get_version$'
-          nm -gU "$app/Frameworks/lwjgl-341/libSDL3.dylib" | grep ' _SDL_GetPlatform$'
+          python3 ci/check_lwjgl_exports.py "$app"
 
       - name: Test JNA boot path with launcher agent on host
         run: |

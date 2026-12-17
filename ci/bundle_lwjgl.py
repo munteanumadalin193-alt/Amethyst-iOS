@@ -9,6 +9,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "Natives/build/lwjgl341"
 SOURCE = "herbrine8403/Amethyst-iOS-MyRemastered/76baae8bb3bd2bef1cd8a92428bfadd0ecfd0fca"
+SHADERC = "herbrine8403/Amethyst-iOS-MyRemastered/c8fca92d944caad95415cf056d00a8c11811b669"
 RAW = "https://raw.githubusercontent.com/"
 
 
@@ -16,6 +17,8 @@ def download(entry):
     expected, path = entry
     dest = CACHE / Path(path).name
     url = RAW + SOURCE + "/" + path
+    if dest.name == "libshaderc.dylib":
+        url = RAW + SHADERC + "/" + path
     if path == "LICENSE.txt":
         url = RAW + "libsdl-org/SDL/release-3.4.0/" + path
 
@@ -38,6 +41,8 @@ def bundle(app):
     with ThreadPoolExecutor(max_workers=4) as pool:
         files = list(pool.map(download, entries))
 
+    spirv = ROOT / "Natives/build/spirv-tools-ios"
+    files.append(spirv / "libSPIRVTools.dylib")
     libs = app / "libs"
     natives = app / "Frameworks" / "lwjgl-341"
     natives.mkdir(exist_ok=True)
@@ -71,8 +76,10 @@ def bundle(app):
     (app / "LWJGL-Notices.txt").write_text(
         "iOS LWJGL and SDL3 binaries from https://github.com/" + SOURCE.rsplit("/", 1)[0]
         + "/tree/" + SOURCE.split("/")[-1] + "\n"
+        + "Shaderc from https://github.com/" + SHADERC.rsplit("/", 1)[0]
+        + "/tree/" + SHADERC.split("/")[-1] + "\n"
         "Azalea adds its iOS GLFW bridge. See also GPLv3 below.\n\n"
-        + "\n\n".join(p.read_text() for p in [CACHE / "LICENSE.md", CACHE / "LICENSE.txt", ROOT / "LICENSE"]))
+        + "\n\n".join(p.read_text() for p in [CACHE / "LICENSE.md", CACHE / "LICENSE.txt", spirv / "SPIRV-Licenses.txt", ROOT / "LICENSE"]))
 
 
 if __name__ == "__main__":

@@ -343,7 +343,10 @@ ifeq ($(DETECTPLAT)-$(IOS)-$(PLATFORM),Darwin-0-2)
 .PHONY: jna_ios
 jna_ios:
 	bash ci/build_jna_ios.sh "$(BOOTJDK)/.."
-payload: jna_ios
+.PHONY: spirv_ios
+spirv_ios:
+	bash ci/build_spirv_tools.sh
+payload: jna_ios spirv_ios
 endif
 
 payload: native dep_mg java jre assets

@@ -21,6 +21,7 @@ public class LwjglSmoke {
             check("org.lwjgl.sdl.SDLInit");
             check("org.lwjgl.sdl.SDLVideo");
             check("org.lwjgl.util.shaderc.Shaderc");
+            check("org.lwjgl.util.shaderc.SPV");
             check("org.lwjgl.util.vma.Vma");
             check("org.lwjgl.util.freetype.FreeType");
             check("org.lwjgl.openal.AL");

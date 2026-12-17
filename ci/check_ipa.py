@@ -20,28 +20,14 @@ def validate(path):
         for flag in (b"-Djna.boot.library.path=", b"-Djna.noclasspath=true"):
             if flag not in executable:
                 raise ValueError("Missing JNA startup configuration")
-        dispatch = archive.read(root + "Frameworks/libjnidispatch.dylib")
-        magic, cpu, _, kind, ncmds = struct.unpack_from("<5I", dispatch)
-        if (magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 6):
-            raise ValueError("JNA must be an ARM64 dylib")
-        offset, signed, ios = 32, False, False
-        for _ in range(ncmds):
-            cmd, size = struct.unpack_from("<II", dispatch, offset)
-            if cmd == 0x32:
-                ios = struct.unpack_from("<I", dispatch, offset + 8)[0] == 2
-            if cmd == 0x1D:
-                start, length = struct.unpack_from("<II", dispatch, offset + 8)
-                signed = start + length <= len(dispatch) and length > 0
-            offset += size
-        if not (ios and signed):
-            raise ValueError("JNA requires an iPhoneOS target and a code signature")
-        print("Verified ARM64 iOS JNA dispatcher with signature data")
         required = [info["CFBundleExecutable"], "libs/launcher.jar", "libs/lwjgl-333/lwjgl.jar",
                     "libs/lwjgl-341/lwjgl.jar", "LWJGL-Notices.txt",
                     "Frameworks/libspirv-cross-c-shared.0.dylib",
                     "Frameworks/libmobileglues.dylib", "JNA-Licenses.txt"]
-        for lib in ("libSDL3", "liblwjgl", "liblwjgl_stb", "liblwjgl_spng"):
-            name = root + "Frameworks/lwjgl-341/" + lib + ".dylib"
+        for lib in ("libjnidispatch", "libspirv-cross-c-shared.0", "lwjgl-341/libSDL3",
+                    "lwjgl-341/liblwjgl", "lwjgl-341/liblwjgl_stb", "lwjgl-341/libshaderc",
+                    "lwjgl-341/libSPIRVTools"):
+            name = root + "Frameworks/" + lib + ".dylib"
             data = archive.read(name)
             magic, cpu, _, kind, count = struct.unpack_from("<5I", data)
             if (magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 6):
@@ -59,6 +45,7 @@ def validate(path):
                 offset += size
             if not (ios and signed):
                 raise ValueError(f"Expected signed iPhoneOS library: {lib}")
+        print("Verified ARM64 iOS JNA, LWJGL, SDL, shaderc and SPIR-V libraries")
         for version in (8, 17, 21, 25):
             runtime = f"java_runtimes/java-{version}-openjdk/"
             required.extend([runtime + "release", runtime + "lib/libawt_xawt.dylib"])

@@ -289,6 +289,8 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
     BOOL modern = AzaleaNeedsModernLWJGL(launchTarget) &&
         [fm fileExistsAtPath:[librariesPath stringByAppendingPathComponent:@"lwjgl-341/lwjgl.jar"]];
     NSString *nativePath = frameworks;
+    if (modern) setenv("AZALEA_SDL_INPUT", "1", 1);
+    else unsetenv("AZALEA_SDL_INPUT");
     if (modern) {
         nativePath = [NSString stringWithFormat:@"%@/lwjgl-341:%@", frameworks, frameworks];
         margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.librarypath=%@", nativePath].UTF8String;

@@ -60,3 +60,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 print("KEYAPI",cls,title, [x.split('// ')[-1] for x in block.splitlines() if '// ' in x and 'Method ' in x][:32])
             for line in block.splitlines():
                 if 'KeyboardHandler keyboardHandler;' in line: print("KEYFIELD",line)
+    for cls in ['net.minecraft.client.input.KeyEvent','com.mojang.blaze3d.platform.SDLEventHandler','com.mojang.blaze3d.platform.InputConstants','net.minecraft.client.KeyboardHandler']:
+        code=subprocess.check_output(['javap','-classpath',jar,'-p','-c','-constants',cls],text=True)
+        for block in code.split('\n\n'):
+            title=block.splitlines()[0] if block else ''
+            for line in block.splitlines():
+                if re.search(' (KEY_W|KEY_F3|KEY_F5|KEY_LSHIFT|KEY_LEFT_SHIFT|PRESS|RELEASE|REPEAT|KEY_SPACE|KEY_A) =',line): print('BIND',line)
+            if 'getKeyAction(' in title or 'public net.minecraft.client.input.KeyEvent(' in title or 'void handleKeyEvent(' in title:
+                print("BIND",title, [re.sub(r'^.*?: +','',line.strip(),count=1) for line in block.splitlines() if re.search('iconst|iload|Field |mod:|scancode:|key:|repeat:|KeyEvent.|valueOf',line)])

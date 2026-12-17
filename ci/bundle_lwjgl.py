@@ -38,6 +38,7 @@ def bind_mouse(classes):
     # Change only complete UTF8 function names in LWJGL's two loader tables.
     for group, names in {
         "SDLEvents": ("PollEvent", "PeepEvents", "WaitEvent", "WaitEventTimeout"),
+        "SDLKeyboard": ("GetKeyboardState", "GetModState"),
         "SDLMouse": ("GetMouseState", "GetGlobalMouseState", "GetMouseFocus"),
     }.items():
         path = f"org/lwjgl/sdl/{group}$Functions.class"

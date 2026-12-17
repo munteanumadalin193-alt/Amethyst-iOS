@@ -7,6 +7,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class AzaleaPointer {
     private static final AtomicBoolean started = new AtomicBoolean();
     private static native void enable(boolean on);
+    private static native void grab(boolean value);
+    private Method keyPress, grabbed;
+    private Field keyboard;
+    private Constructor<?> keyEvent;
+    private boolean lastGrab;
+    private final AtomicBoolean checking = new AtomicBoolean();
     private static native void take(double[] event);
     private final Method instance, execute, window, handle, width, height, move, click;
     private final Field mouse;
@@ -27,6 +33,16 @@ public final class AzaleaPointer {
         move = mouse.getType().getMethod("onMove", long.class, double.class, double.class, double.class, double.class);
         click = mouse.getType().getMethod("onButton", long.class, button, int.class);
         info = button.getConstructor(int.class, int.class);
+        // Optional for earlier builds: keep the mouse operational if key APIs differ.
+        try {
+            grabbed = mouse.getType().getMethod("isMouseGrabbed");
+            Class<?> event = Class.forName("net.minecraft.client.input.KeyEvent", false, game.getClassLoader());
+            keyboard = game.getField("keyboardHandler");
+            keyEvent = event.getConstructor(int.class,int.class,int.class,boolean.class);
+            keyPress = keyboard.getType().getMethod("keyPress", long.class,int.class,event);
+        } catch (ReflectiveOperationException ex) {
+            System.err.println("[AzaleaInput] Keyboard unavailable: " + ex);
+        }
     }
 
     static void start(ClassLoader loader) {
@@ -40,10 +56,10 @@ public final class AzaleaPointer {
                 enable(true);
                 System.out.println("[AzaleaPointer] Game mouse connected");
                 try {
-                    double[] data = new double[4];
+                    double[] data = new double[5];
                     while (!bridge.stopped) {
                         take(data);
-                        bridge.submit(data[0], data[1], (int)data[2], data[3] != 0);
+                        bridge.submit(data[0], data[1], (int)data[2], data[3] != 0, (int)data[4]);
                     }
                 } finally { enable(false); }
             } catch (Throwable error) {
@@ -54,10 +70,12 @@ public final class AzaleaPointer {
         thread.start();
     }
 
-    void submit(double u, double v, int button, boolean down) throws ReflectiveOperationException {
+    void submit(double u, double v, int button, boolean down, int mods) throws ReflectiveOperationException {
         Object game = instance.invoke(null);
         if (game == null) return;
+        if (button == -4 && !checking.compareAndSet(false, true)) return;
         execute.invoke(game, (Runnable)() -> {
+            if (button == -4) checking.set(false);
             if (stopped) return;
             try {
                 Object win = window.invoke(game), target = mouse.get(game);
@@ -65,15 +83,41 @@ public final class AzaleaPointer {
                 long id = (Long)handle.invoke(win);
                 int w = (Integer)width.invoke(win), h = (Integer)height.invoke(win);
                 if (id == 0 || w <= 0 || h <= 0) return;
+                if (grabbed != null) {
+                    boolean now = (Boolean) grabbed.invoke(target);
+                    if (now != lastGrab) {
+                        lastGrab = now;
+                        positioned = false;
+                        grab(now);
+                    }
+                }
+                if (button == -4) return;
+                if (button == -2) {
+                    if (keyPress != null) {
+                        Object event = keyEvent.newInstance((int)u,(int)v,mods,false);
+                        keyPress.invoke(keyboard.get(game), id, down ? 1 : 0, event);
+                    }
+                    return;
+                }
+                if (button == -3) {
+                    if (lastGrab) {
+                        if (!positioned) { lastX = w/2.0; lastY = h/2.0; positioned = true; }
+                        lastX += u;
+                        lastY += v;
+                        move.invoke(target,id,lastX,lastY,u,v);
+                    }
+                    return;
+                }
                 double x = Math.min(w-1, u*w), y = Math.min(h-1, v*h);
-                move.invoke(target, id, x, y, positioned ? x-lastX : 0.0, positioned ? y-lastY : 0.0);
-                if (!positioned) System.out.println("[AzaleaPointer] First movement " + w + "x" + h);
-                positioned = true;
-                lastX = x;
-                lastY = y;
+                if (!lastGrab) move.invoke(target, id, x, y, positioned ? x-lastX : 0.0, positioned ? y-lastY : 0.0);
+                if (!lastGrab) {
+                    positioned = true;
+                    lastX = x;
+                    lastY = y;
+                }
                 if (button >= 0) {
                     int code = button == 1 ? 3 : button == 2 ? 2 : button + 1;
-                    click.invoke(target, id, info.newInstance(code, 0), down ? 1 : 0);
+                    click.invoke(target, id, info.newInstance(code, mods), down ? 1 : 0);
                     System.out.println("[AzaleaPointer] onButton " + code + " down=" + down + " at " + x + "," + y);
                 }
             } catch (ReflectiveOperationException error) {

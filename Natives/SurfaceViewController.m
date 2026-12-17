@@ -15,6 +15,7 @@
 #import "JavaLauncher.h"
 #import "LauncherPreferences.h"
 #import "MinecraftResourceUtils.h"
+#import "MinecraftOptionUtils.h"
 #import "PLProfiles.h"
 #import "SurfaceViewController.h"
 #import "AzaleaGamePointer.h"
@@ -271,6 +272,8 @@ static GameSurfaceView* pojavWindow;
         [self switchToExternalDisplay];
     }
 
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(azaleaGrab:) name:@"AzaleaGrab" object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(azaleaRelease:) name:UIApplicationWillResignActiveNotification object:nil];
     [self launchMinecraft];
 }
 
@@ -335,7 +338,7 @@ static GameSurfaceView* pojavWindow;
     virtualMouseFrame = CGRectMake(self.view.frame.size.width / 2, self.view.frame.size.height / 2, 18.0 * mouseScale, 27 * mouseScale);
     self.mousePointerView.frame = virtualMouseFrame;
 
-    self.shouldHideControlsFromRecording = getPrefFloat(@"control.recording_hide");
+    self.shouldHideControlsFromRecording = getPrefBool(@"control.recording_hide");
     [self.ctrlView hideViewFromCapture:self.shouldHideControlsFromRecording];
     self.ctrlView.frame = getSafeArea(self.view.frame);
 
@@ -411,6 +414,20 @@ static GameSurfaceView* pojavWindow;
     }
 }
 
+- (void)azaleaRelease:(NSNotification *)note {
+    Class<AzaleaPointerSink> sink = (Class<AzaleaPointerSink>)NSClassFromString(@"AzaleaGamePointer");
+    [sink releaseKeys];
+}
+
+- (void)azaleaGrab:(NSNotification *)note {
+    BOOL grabbed = [note.object boolValue];
+    if (isGrabbing == grabbed) return;
+    isGrabbing = grabbed;
+    if (!grabbed) [self azaleaRelease:note];
+    else [MinecraftOptionUtils.sharedInstance updateMCGuiScale];
+    [self updateGrabState];
+}
+
 - (void)updateGrabState {
     // Update cursor position
     if (isGrabbing == JNI_TRUE) {
@@ -425,7 +442,7 @@ static GameSurfaceView* pojavWindow;
     [self setNeedsUpdateOfPrefersPointerLocked];
 
     // Update buttons visibility
-    [self updateControlHiddenState:NO];
+    [self updateControlHiddenState:self.toggleHidden];
 }
 
 - (void)launchMinecraft {

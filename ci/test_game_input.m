@@ -45,3 +45,9 @@ int main(void) {
         puts("Passed SDL game-side input delivery");
     }
 }
+const unsigned char *SDL_GetKeyboardState(int *n) {
+    static unsigned char keyboard[512];
+    *n = 512;
+    return keyboard;
+}
+uint16_t SDL_GetModState(void) { return 0; }

@@ -487,6 +487,7 @@ static BOOL AzaleaSDLClick(int button, int action) {
 }
 
 void CallbackBridge_nativeSendCursorPos(char event, CGFloat x, CGFloat y) {
+    if (isGrabbing && event == ACTION_MOVE_MOTION && AzaleaSubmit(x,y,-3,NO)) return;
     if (AzaleaSDLMove(event, x, y)) return;
     if (!GLFW_invoke_CursorPos || !isInputReady) return;
 
@@ -551,6 +552,7 @@ char getKeyModifiers(int key, int action) {
 }
 
 void CallbackBridge_nativeSendKey(int key, int scancode, int action, int mods) {
+    if (AzaleaSubmit(key, mods, -2, action != 0)) return;
     if (GLFW_invoke_Key && isInputReady) {
         keyDownBuffer[MAX(0, key-31)]=(jbyte)action;
         if (mods == 0) {

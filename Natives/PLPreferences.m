@@ -34,7 +34,8 @@
             @"default_gamepad_ctrl": @"default.json",
             @"controller_type": @"xbox",
             @"hardware_hide": @YES,
-            @"recording_hide": @YES,
+            @"recording_hide": @NO,
+            @"azalea_capture_v1": @YES,
             @"gesture_mouse": @YES,
             @"gesture_hotbar": @YES,
             @"disable_haptics": @NO,
@@ -159,6 +160,13 @@
         return defaults;
     }
 
+    // Old installs inherited recording_hide=YES. Apply Azalea's new default once.
+    if (pref[@"control"] && !pref[@"control"][@"azalea_capture_v1"]) {
+        NSMutableDictionary *control = [pref[@"control"] mutableCopy];
+        control[@"recording_hide"] = @NO;
+        control[@"azalea_capture_v1"] = @YES;
+        pref[@"control"] = control;
+    }
     for (NSString *section in defaults.allKeys) {
         if (!pref[section]) {
             NSDebugLog(@"[PLPreferences] Set default values for section %@", section);

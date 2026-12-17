@@ -3,6 +3,8 @@
 // don't need the extra library or a running Java input thread.
 @protocol AzaleaPointerSink
 + (BOOL)submitX:(double)x y:(double)y button:(int)button down:(BOOL)down;
++ (int)mergeKeys:(unsigned char *)keys count:(int)n;
++ (void)releaseKeys;
 @end
 
 static inline BOOL AzaleaSubmit(double x, double y, int button, BOOL down) {

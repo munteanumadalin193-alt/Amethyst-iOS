@@ -155,3 +155,23 @@ uint32_t AZL_GetGlobalMouseState(float *x, float *y) {
     return active ? AZL_GetMouseState(x,y) : SDL_GetGlobalMouseState(x,y);
 }
 void *AZL_GetMouseFocus(void) { return active ? gameWindow() : SDL_GetMouseFocus(); }
+
+// Minecraft queries held keys when focus changes. Keep SDL's own state intact.
+#import "AzaleaGamePointer.h"
+extern const unsigned char *SDL_GetKeyboardState(int *);
+extern uint16_t SDL_GetModState(void);
+const unsigned char *AZL_GetKeyboardState(int *length) {
+    static _Thread_local unsigned char combined[512];
+    int n = 0;
+    const unsigned char *physical = SDL_GetKeyboardState(&n);
+    if (length) *length = n;
+    if (!physical || n <= 0 || n > 512) return physical;
+    memcpy(combined,physical,n);
+    Class<AzaleaPointerSink> sink = (Class<AzaleaPointerSink>)NSClassFromString(@"AzaleaGamePointer");
+    [sink mergeKeys:combined count:n];
+    return combined;
+}
+uint16_t AZL_GetModState(void) {
+    Class<AzaleaPointerSink> sink = (Class<AzaleaPointerSink>)NSClassFromString(@"AzaleaGamePointer");
+    return SDL_GetModState() | [sink mergeKeys:NULL count:0];
+}

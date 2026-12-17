@@ -34,6 +34,23 @@ def download(entry):
     return dest
 
 
+def bind_mouse(classes):
+    # Change only complete UTF8 function names in LWJGL's two loader tables.
+    for group, names in {
+        "SDLEvents": ("PollEvent", "PeepEvents", "WaitEvent", "WaitEventTimeout"),
+        "SDLMouse": ("GetMouseState", "GetGlobalMouseState", "GetMouseFocus"),
+    }.items():
+        path = f"org/lwjgl/sdl/{group}$Functions.class"
+        data = classes[path]
+        for name in names:
+            symbol = ("SDL_" + name).encode()
+            header = b"\x01" + len(symbol).to_bytes(2, "big")
+            if data.count(header + symbol) != 1:
+                raise ValueError(f"Missing unique LWJGL symbol {name}")
+            data = data.replace(header + symbol, header + b"AZL_" + name.encode())
+        classes[path] = data
+
+
 def bundle(app):
     entries = [line.split() for line in Path(__file__).with_name("lwjgl341.lock").read_text().splitlines()]
     entries.append(("23abb73f2b67d1f5b5b9b4d6c949654d525173bb", "LICENSE.txt"))
@@ -63,6 +80,8 @@ def bundle(app):
             for name in jar.namelist():
                 if name.endswith(".class") and not name.startswith("META-INF/") and name != "module-info.class":
                     classes[name] = jar.read(name)
+    subprocess.run(["bash", str(ROOT / "ci/build_input.sh"), str(natives), str(ROOT)], check=True)
+    bind_mouse(classes)
     bridge = ROOT / "JavaApp/build/lwjgl"
     for file in bridge.rglob("*.class"):
         classes[file.relative_to(bridge).as_posix()] = file.read_bytes()

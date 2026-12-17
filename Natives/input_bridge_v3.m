@@ -466,88 +466,23 @@ JNIEXPORT void JNICALL Java_org_lwjgl_glfw_CallbackBridge_nativeSendCursorEnter(
 }
 */
 
-#include "AzaleaMouse.h"
-
-static AzaleaPointer azaleaPointer;
-
-static void *AzaleaSDLHandle(void) {
-    if (!getenv("AZALEA_SDL_INPUT")) return NULL;
-    static void *handle;
-    if (!handle) {
-        NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/lwjgl-341/libSDL3.dylib"];
-        handle = dlopen(path.UTF8String, RTLD_LAZY | RTLD_NOLOAD);
-        if (!handle && getenv("BUNDLE_PATH")) {
-            NSString *guest = [@(getenv("BUNDLE_PATH")) stringByAppendingPathComponent:@"Frameworks/lwjgl-341/libSDL3.dylib"];
-            handle = dlopen(guest.UTF8String, RTLD_LAZY | RTLD_NOLOAD);
-        }
-        if (!handle && dlsym(RTLD_DEFAULT, "SDL_PushEvent")) handle = RTLD_DEFAULT;
-    }
-    return handle;
-}
-
-static BOOL AzaleaVisibleWindow(void *handle, void *window) {
-    uint64_t (*flags)(void *) = dlsym(handle, "SDL_GetWindowFlags");
-    // Ignore the hidden GL helper and minimized windows.
-    return window && (!flags || !(flags(window) & (0x08u | 0x40u)));
-}
-
-static void *AzaleaSDLWindow(void *handle) {
-    void *(*keyboard)(void) = dlsym(handle, "SDL_GetKeyboardFocus");
-    void *window = keyboard ? keyboard() : NULL;
-    if (AzaleaVisibleWindow(handle, window)) return window;
-    void *(*mouse)(void) = dlsym(handle, "SDL_GetMouseFocus");
-    window = mouse ? mouse() : NULL;
-    if (AzaleaVisibleWindow(handle, window)) return window;
-    void **(*windows)(int *) = dlsym(handle, "SDL_GetWindows");
-    void (*freeSDL)(void *) = dlsym(handle, "SDL_free");
-    int count = 0;
-    void **list = windows && freeSDL ? windows(&count) : NULL;
-    window = NULL;
-    if (list) {
-        for (int i = 0; i < count; ++i) {
-            if (AzaleaVisibleWindow(handle, list[i])) {
-                window = list[i];
-                break;
-            }
-        }
-        if (!window && count == 1) window = list[0];
-        freeSDL(list);
-    }
-    return window;
-}
-
+// Use process-local messages so LiveContainer and the JVM do not need to
+// agree on the pathname or loader handle of the guest's SDL library.
 static BOOL AzaleaSDLMove(char event, CGFloat x, CGFloat y) {
-    void *handle = AzaleaSDLHandle();
-    if (!handle) return NO;
-    void *window = AzaleaSDLWindow(handle);
-    uint32_t (*windowID)(void *) = dlsym(handle, "SDL_GetWindowID");
-    AzaleaPush push = dlsym(handle, "SDL_PushEvent");
-    if (!window || !windowID || !push) return NO;
-    int w = 0, h = 0;
-    bool (*size)(void *, int *, int *) = dlsym(handle, "SDL_GetWindowSize");
-    if (size) size(window, &w, &h);
-    BOOL relative = event == ACTION_MOVE_MOTION;
-    if (!relative && windowWidth > 0 && windowHeight > 0 && w > 0 && h > 0) {
-        x = MIN(w - 1, MAX(0, x * w / windowWidth));
-        y = MIN(h - 1, MAX(0, y * h / windowHeight));
-    }
-    return AzaleaMotion(&azaleaPointer, push, windowID(window), x, y, relative);
+    if (!getenv("AZALEA_SDL_INPUT") || GLFW_invoke_CursorPos) return NO;
+    if (windowWidth <= 0 || windowHeight <= 0) return NO;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"dev.munteanu.azalea.pointer"
+        object:nil userInfo:@{@"x": @(x/windowWidth), @"y": @(y/windowHeight),
+                              @"relative": @(event == ACTION_MOVE_MOTION)}];
+    return YES;
 }
 
 static BOOL AzaleaSDLClick(int button, int action) {
-    void *handle = AzaleaSDLHandle();
-    void *window = handle ? AzaleaSDLWindow(handle) : NULL;
-    if (!window) {
-        if (getenv("AZALEA_SDL_INPUT")) NSLog(@"[AzaleaSDLInput] No SDL window, loaded=%d", handle != NULL);
-        return NO;
-    }
-    uint32_t (*windowID)(void *) = dlsym(handle, "SDL_GetWindowID");
-    AzaleaPush push = dlsym(handle, "SDL_PushEvent");
-    uint32_t wid = windowID ? windowID(window) : 0;
-    BOOL ok = AzaleaButton(&azaleaPointer, push, wid, button, action != 0);
-    NSLog(@"[AzaleaSDLInput] button=%d down=%d window=%u x=%.1f y=%.1f queued=%d",
-          button, action, wid, azaleaPointer.x, azaleaPointer.y, ok);
-    return ok;
+    if (!getenv("AZALEA_SDL_INPUT") || GLFW_invoke_MouseButton) return NO;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"dev.munteanu.azalea.pointer"
+        object:nil userInfo:@{@"button": @(button), @"down": @(action != 0)}];
+    NSLog(@"[AzaleaInput] sent button=%d down=%d", button, action);
+    return YES;
 }
 
 void CallbackBridge_nativeSendCursorPos(char event, CGFloat x, CGFloat y) {

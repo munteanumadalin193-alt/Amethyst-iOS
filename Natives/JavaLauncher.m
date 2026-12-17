@@ -295,7 +295,7 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         nativePath = [NSString stringWithFormat:@"%@/lwjgl-341:%@", frameworks, frameworks];
         margv[++margc] = [NSString stringWithFormat:@"-Dorg.lwjgl.librarypath=%@", nativePath].UTF8String;
         margv[++margc] = "-Dorg.lwjgl.spvc.libname=spirv-cross-c-shared.0";
-        margv[++margc] = "-Dorg.lwjgl.sdl.libname=SDL3";
+        margv[++margc] = "-Dorg.lwjgl.sdl.libname=AzaleaSDL";
         margv[++margc] = "-Dorg.lwjgl.shaderc.spirv_tools.libname=SPIRVTools";
     }
     NSLog(@"[JavaLauncher] LWJGL %@", modern ? @"3.4.1 (SPVC + SDL3)" : @"3.3.3");

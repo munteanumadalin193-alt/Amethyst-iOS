@@ -37,6 +37,8 @@ jobs:
         run: |
           clang -std=c11 -Wall -Werror ci/test_mouse.c -o "$RUNNER_TEMP/test_mouse"
           "$RUNNER_TEMP/test_mouse"
+          xcrun --sdk macosx clang -fobjc-arc -framework Foundation ci/test_game_input.m -o "$RUNNER_TEMP/test_game_input"
+          "$RUNNER_TEMP/test_game_input"
           brew install make
           # Homebrew no longer provides Intel bottles for ldid and its dependencies.
           # Verify the pinned macOS tool before putting it on the build PATH.

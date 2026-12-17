@@ -56,7 +56,7 @@ jobs:
       - name: Compile launcher and package full iOS build
         run: |
           gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin" JOBS="$(sysctl -n hw.ncpu)"
-          xcrun lipo -verify_arch arm64 artifacts/Payload/AngelAuraAmethyst.app/AngelAuraAmethyst
+          xcrun lipo -archs artifacts/Payload/AngelAuraAmethyst.app/AngelAuraAmethyst | grep -w arm64
           mv artifacts/org.angelauramc.amethyst-*-ios.ipa artifacts/Azalea-iOS.ipa
 
       - name: Test existing and new Java preferences against the built app

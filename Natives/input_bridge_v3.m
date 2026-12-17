@@ -465,7 +465,95 @@ JNIEXPORT void JNICALL Java_org_lwjgl_glfw_CallbackBridge_nativeSendCursorEnter(
     }
 }
 */
+
+/* SDL3 public event ABI, independent of the legacy GLFW callback table. */
+typedef union {
+    struct {
+        uint32_t type, reserved;
+        uint64_t timestamp;
+        uint32_t windowID, which;
+        uint8_t button, down, clicks, padding;
+        float x, y;
+    } button;
+    uint64_t alignment;
+    uint8_t padding[128];
+} AzaleaSDLEvent;
+
+static void *AzaleaSDLHandle(void) {
+    if (!getenv("AZALEA_SDL_INPUT")) return NULL;
+    static void *handle;
+    if (!handle) {
+        NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Frameworks/lwjgl-341/libSDL3.dylib"];
+        handle = dlopen(path.UTF8String, RTLD_LAZY | RTLD_NOLOAD);
+    }
+    return handle;
+}
+
+static void *AzaleaSDLWindow(void *handle) {
+    void *(*focus)(void) = dlsym(handle, "SDL_GetMouseFocus");
+    void *window = focus ? focus() : NULL;
+    if (!window) {
+        void *(*keyboardFocus)(void) = dlsym(handle, "SDL_GetKeyboardFocus");
+        window = keyboardFocus ? keyboardFocus() : NULL;
+    }
+    if (!window) {
+        void **(*windows)(int *) = dlsym(handle, "SDL_GetWindows");
+        void (*freeSDL)(void *) = dlsym(handle, "SDL_free");
+        int count = 0;
+        void **list = windows && freeSDL ? windows(&count) : NULL;
+        if (list) {
+            if (count > 0) window = list[0];
+            freeSDL(list);
+        }
+    }
+    return window;
+}
+
+static float azaleaMouseX, azaleaMouseY;
+static BOOL AzaleaSDLMove(char event, CGFloat x, CGFloat y) {
+    void *handle = AzaleaSDLHandle();
+    if (!handle) return NO;
+    void *window = AzaleaSDLWindow(handle);
+    void (*warp)(void *, float, float) = dlsym(handle, "SDL_WarpMouseInWindow");
+    if (!window || !warp) return NO;
+    int w = 0, h = 0;
+    bool (*size)(void *, int *, int *) = dlsym(handle, "SDL_GetWindowSize");
+    if (size) size(window, &w, &h);
+    float sx = windowWidth > 0 && w > 0 ? (float)w / windowWidth : 1;
+    float sy = windowHeight > 0 && h > 0 ? (float)h / windowHeight : 1;
+    if (event == ACTION_MOVE_MOTION) {
+        azaleaMouseX += x * sx;
+        azaleaMouseY += y * sy;
+    } else {
+        azaleaMouseX = x * sx;
+        azaleaMouseY = y * sy;
+    }
+    warp(window, azaleaMouseX, azaleaMouseY);
+    return YES;
+}
+
+static BOOL AzaleaSDLClick(int button, int action) {
+    void *handle = AzaleaSDLHandle();
+    if (!handle || button < 0 || button > 7) return NO;
+    void *window = AzaleaSDLWindow(handle);
+    uint32_t (*windowID)(void *) = dlsym(handle, "SDL_GetWindowID");
+    bool (*push)(void *) = dlsym(handle, "SDL_PushEvent");
+    if (!window || !windowID || !push) return NO;
+    AzaleaSDLEvent event = {0};
+    event.button.type = action ? 0x401 : 0x402;
+    event.button.windowID = windowID(window);
+    event.button.button = button == 1 ? 3 : button == 2 ? 2 : button + 1;
+    event.button.down = action != 0;
+    event.button.clicks = 1;
+    event.button.x = azaleaMouseX;
+    event.button.y = azaleaMouseY;
+    BOOL ok = push(&event);
+    NSLog(@"[AzaleaSDLInput] mouse button %d action %d window %u queued=%d", button, action, event.button.windowID, ok);
+    return ok;
+}
+
 void CallbackBridge_nativeSendCursorPos(char event, CGFloat x, CGFloat y) {
+    if (AzaleaSDLMove(event, x, y)) return;
     if (!GLFW_invoke_CursorPos || !isInputReady) return;
 
     switch (event) {
@@ -551,6 +639,7 @@ void CallbackBridge_nativeSendKey(int key, int scancode, int action, int mods) {
 }
 
 void CallbackBridge_nativeSendMouseButton(int button, int action, int mods) {
+    if (AzaleaSDLClick(button, action)) return;
     if (isInputReady) {
         if (button == -1) {
         } else if (GLFW_invoke_MouseButton) {

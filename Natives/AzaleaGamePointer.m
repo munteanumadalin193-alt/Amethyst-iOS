@@ -43,7 +43,9 @@ static double px = 0.5, py = 0.5;
         --used;
     }
     // -1 absolute position, -2 keyboard, -3 relative look, -4 grab state poll.
-    if (button == -5) {
+    if (button == -6) {
+        EVENT(used++) = (PointerMessage){x,y,button,NO,0};
+    } else if (button == -5) {
         EVENT(used++) = (PointerMessage){x,0,button,NO,0};
     } else if (button == -2) {
         int scan = AzaleaScan((int)x);

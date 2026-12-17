@@ -18,6 +18,15 @@ typedef union {
         uint8_t button, down, clicks, padding;
         float x, y;
     } button;
+    struct {
+        uint32_t type, reserved;
+        uint64_t timestamp;
+        uint32_t windowID, which;
+        float x, y;
+        uint32_t direction;
+        float mouseX, mouseY;
+        int32_t integerX, integerY;
+    } wheel;
     uint64_t alignment;
     uint8_t padding[128];
 } AzaleaSDLEvent;

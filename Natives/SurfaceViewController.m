@@ -1,3 +1,5 @@
+#include <limits.h>
+#import "AZInput.h"
 #import <AVFoundation/AVFoundation.h>
 #import <GameController/GameController.h>
 #import <objc/runtime.h>
@@ -35,6 +37,10 @@ static int currentHotbarSlot = -1;
 static GameSurfaceView* pojavWindow;
 
 @interface SurfaceViewController ()<UITextFieldDelegate, UIGestureRecognizerDelegate> {
+    AmSwipe _swipe;
+    NSUInteger _tapGeneration;
+    BOOL _holdingDrop;
+
 }
 
 @property(nonatomic) NSDictionary* metadata;
@@ -92,7 +98,20 @@ static GameSurfaceView* pojavWindow;
     }
 
     // Perform Gamepad joystick ticking, while also controlling frame rate?
+    __weak typeof(self) weakSurface = self;
+    __block unsigned previousKeys = UINT_MAX;
     id tickInput = ^{
+        UILabel *hud = weakSurface.inputHUD;
+        if (hud && !hud.hidden) {
+            unsigned keys = AZMovementKeys();
+            if (keys != previousKeys) {
+                previousKeys = keys;
+                hud.text = [NSString stringWithFormat:@"  %c %c %c %c  %@ %@ %@  ",
+                    keys&1?'W':'-', keys&2?'A':'-', keys&4?'S':'-', keys&8?'D':'-',
+                    keys&16?@"Space":@"", keys&32?@"Shift":@"", keys&64?@"Ctrl":@""];
+                [hud sizeToFit];
+            }
+        }
         [GyroInput tick];
         [ControllerInput tick];
     };
@@ -173,7 +192,8 @@ static GameSurfaceView* pojavWindow;
         initWithTarget:self action:@selector(surfaceOnTouchesScroll:)];
     self.scrollPanGesture.allowedTouchTypes = @[@(UITouchTypeDirect)];
     self.scrollPanGesture.delegate = self;
-    self.scrollPanGesture.minimumNumberOfTouches = 2;
+    self.scrollPanGesture.minimumNumberOfTouches = 1;
+    self.scrollPanGesture.cancelsTouchesInView = NO;
     self.scrollPanGesture.maximumNumberOfTouches = 2;
     [self.touchView addGestureRecognizer:self.scrollPanGesture];
 
@@ -218,8 +238,11 @@ static GameSurfaceView* pojavWindow;
     }];
     self.mouseDisconnectCallback = [[NSNotificationCenter defaultCenter] addObserverForName:GCMouseDidDisconnectNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *note) {
         NSLog(@"Input: Mouse disconnected!");
+        AZReleaseSource(AZMouse);
         GCMouse* mouse = note.object;
         mouse.mouseInput.mouseMovedHandler = nil;
+        mouse.mouseInput.scroll.xAxis.valueChangedHandler = nil;
+        mouse.mouseInput.scroll.yAxis.valueChangedHandler = nil;
         mouse.mouseInput.leftButton.pressedChangedHandler = nil;
         mouse.mouseInput.middleButton.pressedChangedHandler = nil;
         mouse.mouseInput.rightButton.pressedChangedHandler = nil;
@@ -369,6 +392,7 @@ static GameSurfaceView* pojavWindow;
 }
 
 - (void)updateSavedResolution {
+    self.surfaceView.transform = CGAffineTransformIdentity;
     for (UIWindowScene *scene in UIApplication.sharedApplication.connectedScenes.allObjects) {
         self.screenScale = scene.screen.scale;
         if (scene.session.role != UIWindowSceneSessionRoleApplication) {
@@ -415,7 +439,21 @@ static GameSurfaceView* pojavWindow;
     }
 }
 
+- (void)releasePointerButtons {
+    ++_tapGeneration;
+    for (int button = 0; button < 8; ++button) {
+        if (am_reset_button(button)) CallbackBridge_nativeSendMouseButton(button, 0, 0);
+    }
+    if (_holdingDrop) CallbackBridge_nativeSendKey(GLFW_KEY_Q, 0, 0, 0);
+    _holdingDrop = NO;
+    _swipe = (AmSwipe){0};
+    [ControllerInput resetLook];
+}
+
 - (void)azaleaRelease:(NSNotification *)note {
+    [self releasePointerButtons];
+    [KeyboardInput releaseHardwareKeys];
+    [self releaseOverlayKeys];
     Class<AzaleaPointerSink> sink = (Class<AzaleaPointerSink>)NSClassFromString(@"AzaleaGamePointer");
     [sink releaseKeys];
 }
@@ -430,6 +468,8 @@ static GameSurfaceView* pojavWindow;
 }
 
 - (void)updateGrabState {
+    [self releasePointerButtons];
+    if (!isGrabbing) [self releaseOverlayKeys];
     // Update cursor position
     if (isGrabbing == JNI_TRUE) {
         CGFloat screenScale = self.surfaceView.layer.contentsScale;
@@ -438,7 +478,7 @@ static GameSurfaceView* pojavWindow;
         virtualMouseFrame.origin.y = self.view.frame.size.height / 2;
         self.mousePointerView.frame = virtualMouseFrame;
     }
-    self.scrollPanGesture.enabled = !isGrabbing;
+    self.scrollPanGesture.enabled = !isGrabbing && self.enableMouseGestures;
     self.mousePointerView.hidden = isGrabbing || !virtualMouseEnabled;
     [self setNeedsUpdateOfPrefersPointerLocked];
 
@@ -634,6 +674,7 @@ static GameSurfaceView* pojavWindow;
             return;
         }
 
+        if (_swipe.active && !isGrabbing) return;
         if (touchEvent == self.primaryTouch) {
             if ([self isTouchInactive:self.primaryTouch]) return; // FIXME: should be? ACTION_UP will never be sent
             if (event == ACTION_MOVE && isGrabbing) {
@@ -647,7 +688,18 @@ static GameSurfaceView* pojavWindow;
     //}
 }
 
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    for (UIPress *press in presses) {
+        if (press.key) [KeyboardInput sendKeyEvent:press.key down:NO];
+    }
+    [super pressesCancelled:presses withEvent:event];
+}
+
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    if (self.inputTextField.isFirstResponder) {
+        [super pressesBegan:presses withEvent:event];
+        return;
+    }
     BOOL handled = NO;
 
     for (UIPress *press in presses) {
@@ -663,6 +715,10 @@ static GameSurfaceView* pojavWindow;
 }
 
 - (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+    if (self.inputTextField.isFirstResponder) {
+        [super pressesEnded:presses withEvent:event];
+        return;
+    }
     BOOL handled = NO;
 
     for (UIPress *press in presses) {
@@ -691,33 +747,41 @@ static GameSurfaceView* pojavWindow;
     };
 
     mouse.mouseInput.leftButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-        CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, pressed, 0);
+        AZButton(AZMouse, GLFW_MOUSE_BUTTON_LEFT, pressed);
     };
     mouse.mouseInput.middleButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-        CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_MIDDLE, pressed, 0);
+        AZButton(AZMouse, GLFW_MOUSE_BUTTON_MIDDLE, pressed);
     };
     mouse.mouseInput.rightButton.pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-        CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_RIGHT, pressed, 0);
+        AZButton(AZMouse, GLFW_MOUSE_BUTTON_RIGHT, pressed);
     };
     // GLFW can handle up to 8 mouse buttons, the first 3 buttons are reserved for left,middle,right
     for (int i = 0; i < MIN(mouse.mouseInput.auxiliaryButtons.count, 5); i++) {
         mouse.mouseInput.auxiliaryButtons[i].pressedChangedHandler = ^(GCControllerButtonInput * _Nonnull button, float value, BOOL pressed) {
-            CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_4 + i, pressed, 0);
+            AZButton(AZMouse, GLFW_MOUSE_BUTTON_4 + i, pressed);
         };
     }
 
     mouse.mouseInput.scroll.xAxis.valueChangedHandler = ^(GCControllerAxisInput * _Nonnull axis, float value) {
-        // Workaround MC-121772 (macOS/iOS feature)
-        CallbackBridge_nativeSendScroll(value, value);
+        CallbackBridge_nativeSendScroll(value, 0);
     };
     mouse.mouseInput.scroll.yAxis.valueChangedHandler = ^(GCControllerAxisInput * _Nonnull axis, float value) {
-        // Workaround MC-121772 (macOS/iOS feature)
-        CallbackBridge_nativeSendScroll(-value, -value);
+        CallbackBridge_nativeSendScroll(0, -value);
     };
 
     if (getPrefBool(@"control.hardware_hide")) {
         self.ctrlView.hidden = YES;
     }
+}
+
+- (void)tapMouseButton:(int)button {
+    // A delayed tap release must never release a newer tap or a hardware hold.
+    AZReleaseSource(AZTap);
+    NSUInteger generation = ++_tapGeneration;
+    AZButton(AZTap, button, YES);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (self->_tapGeneration == generation) AZButton(AZTap, button, NO);
+    });
 }
 
 - (void)surfaceOnClick:(UITapGestureRecognizer *)sender {
@@ -730,17 +794,14 @@ static GameSurfaceView* pojavWindow;
     // A recognized menu tap can move more than the legacy 2-point threshold.
     // Use the visible cursor hotspot in trackpad mode, or the finger in direct mode.
     if (sender.state == UIGestureRecognizerStateRecognized && !isGrabbing &&
-        (NSClassFromString(@"AzaleaGamePointer") || getenv("AZALEA_SDL_INPUT")) && (virtualMouseEnabled || self.enableMouseGestures)) {
+        (virtualMouseEnabled || self.enableMouseGestures)) {
         CGPoint point = virtualMouseEnabled ? self.mousePointerView.frame.origin :
             [sender locationInView:self.rootView];
         CGFloat scale = self.screenScale * resolutionScale;
         if (![self submitMenuPoint:point]) {
             CallbackBridge_nativeSendCursorPos(ACTION_MOVE, point.x * scale, point.y * scale);
         }
-        CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, 1, 0);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-            CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, 0, 0);
-        });
+        [self tapMouseButton:GLFW_MOUSE_BUTTON_LEFT];
         return;
     }
     if (!self.shouldTriggerClick) return;
@@ -748,12 +809,7 @@ static GameSurfaceView* pojavWindow;
     if (sender.state == UIGestureRecognizerStateRecognized) {
         if (currentHotbarSlot == -1) {
             if (!self.enableMouseGestures) return;
-            CallbackBridge_nativeSendMouseButton(isGrabbing == JNI_TRUE ?
-                GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT, 1, 0);
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 33 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                CallbackBridge_nativeSendMouseButton(isGrabbing == JNI_TRUE ?
-                    GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT, 0, 0);
-            });
+            [self tapMouseButton:isGrabbing ? GLFW_MOUSE_BUTTON_RIGHT : GLFW_MOUSE_BUTTON_LEFT];
         } else {
             CallbackBridge_nativeSendKey(currentHotbarSlot, 0, 1, 0);
             CallbackBridge_nativeSendKey(currentHotbarSlot, 0, 0, 0);
@@ -811,6 +867,7 @@ static GameSurfaceView* pojavWindow;
         }
     }
     
+    if (_swipe.active && sender.state == UIGestureRecognizerStateBegan) return;
     if (!self.slideableHotbar) {
         CGPoint location = [sender locationInView:self.rootView];
         CGFloat screenScale = UIScreen.mainScreen.scale;
@@ -822,8 +879,9 @@ static GameSurfaceView* pojavWindow;
         if (currentHotbarSlot == -1) {
 
             if (self.enableMouseGestures)
-                CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, 1, 0);
+                AZButton(AZHold, GLFW_MOUSE_BUTTON_LEFT, YES);
         } else {
+            _holdingDrop = YES;
             CallbackBridge_nativeSendKey(GLFW_KEY_Q, 0, 1, 0);
         }
     } else if (sender.state == UIGestureRecognizerStateChanged) {
@@ -832,30 +890,37 @@ static GameSurfaceView* pojavWindow;
         || sender.state == UIGestureRecognizerStateFailed
             || sender.state == UIGestureRecognizerStateEnded)
     {
-        if (currentHotbarSlot == -1) {
-            if (self.enableMouseGestures)
-                CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, 0, 0);
-        } else {
-            CallbackBridge_nativeSendKey(GLFW_KEY_Q, 0, 0, 0);
-        }
+        AZReleaseSource(AZHold);
+        if (_holdingDrop) CallbackBridge_nativeSendKey(GLFW_KEY_Q, 0, 0, 0);
+        _holdingDrop = NO;
     }
 }
 
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
+    if (gesture != self.scrollPanGesture) return YES;
+    if (isGrabbing || !self.enableMouseGestures) return NO;
+    if (gesture.numberOfTouches > 1) return YES;
+    // Keep horizontal drags, long-press item moves and virtual mouse motion.
+    CGPoint v = [self.scrollPanGesture velocityInView:self.rootView];
+    return !virtualMouseEnabled && self.longPressGesture.state == UIGestureRecognizerStatePossible &&
+        fabs(v.y) > 1.5 * fabs(v.x);
+}
+
 - (void)surfaceOnTouchesScroll:(UIPanGestureRecognizer *)sender {
-    if (sender.state == UIGestureRecognizerStateBegan || sender.state == UIGestureRecognizerStateEnded){
-        if(self.shouldTriggerHaptic) {
-            [self.lightHaptic impactOccurred];
-        }
-    }
-    
     if (isGrabbing) return;
-    if (sender.state == UIGestureRecognizerStateBegan ||
-        sender.state == UIGestureRecognizerStateChanged ||
-        sender.state == UIGestureRecognizerStateEnded) {
-        CGPoint velocity = [sender velocityInView:self.rootView];
-        if (velocity.x != 0.0f || velocity.y != 0.0f) {
-            CallbackBridge_nativeSendScroll(velocity.x/self.view.frame.size.width, velocity.y/self.view.frame.size.height);
-        }
+    if (sender.state == UIGestureRecognizerStateBegan) {
+        _swipe = (AmSwipe){0};
+        self.shouldTriggerClick = NO;
+        if (self.shouldTriggerHaptic) [self.lightHaptic impactOccurred];
+    }
+    if (sender.state == UIGestureRecognizerStateBegan || sender.state == UIGestureRecognizerStateChanged) {
+        CGPoint delta = [sender translationInView:self.rootView];
+        [sender setTranslation:CGPointZero inView:self.rootView];
+        double lines = am_swipe(&_swipe, delta.y);
+        double horizontal = sender.numberOfTouches > 1 ? delta.x / 12.0 : 0;
+        if (horizontal || lines) CallbackBridge_nativeSendScroll(horizontal, lines);
+    } else {
+        _swipe = (AmSwipe){0};
     }
 }
 
@@ -863,6 +928,7 @@ static GameSurfaceView* pojavWindow;
 
 - (BOOL)textFieldShouldBeginEditing:(UITextField *)field {
     if (field == self.inputTextField) {
+        [KeyboardInput releaseHardwareKeys];
         BOOL direct = AzaleaTextReady();
         self.inputTextField.azaleaDirectText = direct;
         if (direct) {
@@ -913,15 +979,15 @@ static GameSurfaceView* pojavWindow;
                     break;
 
                 case SPECIALBTN_MOUSEPRI:
-                    CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, held, 0);
+                    AZButton(AZControl, GLFW_MOUSE_BUTTON_LEFT, held);
                     break;
 
                 case SPECIALBTN_MOUSESEC:
-                    CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_RIGHT, held, 0);
+                    AZButton(AZControl, GLFW_MOUSE_BUTTON_RIGHT, held);
                     break;
 
                 case SPECIALBTN_MOUSEMID:
-                    CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_MIDDLE, held, 0);
+                    AZButton(AZControl, GLFW_MOUSE_BUTTON_MIDDLE, held);
                     break;
 
                 case SPECIALBTN_TOGGLECTRL:

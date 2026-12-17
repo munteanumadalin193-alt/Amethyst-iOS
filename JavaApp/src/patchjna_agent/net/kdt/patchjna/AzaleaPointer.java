@@ -8,7 +8,7 @@ public final class AzaleaPointer {
     private static final AtomicBoolean started = new AtomicBoolean();
     private static native void enable(boolean on);
     private static native void grab(boolean value);
-    private Method keyPress, grabbed, textInput;
+    private Method keyPress, grabbed, textInput, scroll;
     private Field keyboard;
     private Constructor<?> keyEvent;
     private boolean lastGrab;
@@ -32,6 +32,11 @@ public final class AzaleaPointer {
         mouse = game.getField("mouseHandler");
         move = mouse.getType().getMethod("onMove", long.class, double.class, double.class, double.class, double.class);
         click = mouse.getType().getMethod("onButton", long.class, button, int.class);
+        try {
+            scroll = mouse.getType().getMethod("onScroll", long.class, double.class, double.class);
+        } catch (NoSuchMethodException ignored) {
+            // Earlier mouse handlers can still deliver clicks and motion.
+        }
         info = button.getConstructor(int.class, int.class);
         // Optional for earlier builds: keep the mouse operational if key APIs differ.
         try {
@@ -99,6 +104,10 @@ public final class AzaleaPointer {
                     }
                 }
                 if (button == -4) return;
+                if (button == -6) {
+                    if (scroll != null) scroll.invoke(target, id, u, v);
+                    return;
+                }
                 if (button == -5) {
                     if (textInput != null) {
                         try {

@@ -1,3 +1,4 @@
+#import "../AZInput.h"
 #import "ControllerInput.h"
 #import "../LauncherPreferences.h"
 #import "../PLProfiles.h"
@@ -40,7 +41,7 @@ BOOL leftShiftHeld;
 }
 
 + (void)sendKeyEvent:(int)controllerKeycode pressed:(BOOL)pressed {
-    int keycode;
+    int keycode = GLFW_KEY_UNKNOWN;
     __block NSMutableDictionary *mapping;
     if (isGrabbing) {
         mapping = gameMap;
@@ -65,13 +66,13 @@ BOOL leftShiftHeld;
             }
             break;
         case SPECIALBTN_MOUSEPRI:
-            CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_LEFT, pressed, 0);
+            AZButton(AZPad, GLFW_MOUSE_BUTTON_LEFT, pressed);
             break;
         case SPECIALBTN_MOUSEMID:
-            CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_MIDDLE, pressed, 0);
+            AZButton(AZPad, GLFW_MOUSE_BUTTON_MIDDLE, pressed);
             break;
         case SPECIALBTN_MOUSESEC:
-            CallbackBridge_nativeSendMouseButton(GLFW_MOUSE_BUTTON_RIGHT, pressed, 0);
+            AZButton(AZPad, GLFW_MOUSE_BUTTON_RIGHT, pressed);
             break;
         case SPECIALBTN_SCROLLUP:
             CallbackBridge_nativeSendScroll(0, pressed ? 1 : 0);
@@ -198,26 +199,23 @@ BOOL leftShiftHeld;
 + (void)tick {
     // There isn't a convenient way to get ns, use ms at this point
     CGFloat frameTime = CACurrentMediaTime();
-    // GameController automatically performs deadzone calculations
-    // so we just take the raw input
     if (lastFrameTime != 0 && (lastXValue != 0 || lastYValue != 0)) {
-        CGFloat acceleration = pow(MathUtils_dist(0, 0, lastXValue, lastYValue), MOUSE_MAX_ACCELERATION); // magnitude
-        if (acceleration > 1) acceleration = 1;
-
-        // Compute delta since last tick time
-        CGFloat deltaX = lastXValue * acceleration * 18;
-        CGFloat deltaY = -lastYValue * acceleration * 18;
-        CGFloat deltaTimeScale = (frameTime - lastFrameTime) / (1.0/60.0); // Scale of 1 = 60Hz
-        deltaX *= deltaTimeScale;
-        deltaY *= deltaTimeScale;
-
-        SurfaceViewController *vc = (id)UIWindow.mainWindow.rootViewController;
-        [vc sendTouchPoint:CGPointMake(deltaX, deltaY) withEvent:ACTION_MOVE_MOTION];
+        AmDelta delta = am_look(lastXValue, lastYValue, frameTime - lastFrameTime);
+        if (delta.x || delta.y) {
+            SurfaceViewController *vc = (id)UIWindow.mainWindow.rootViewController;
+            [vc sendTouchPoint:CGPointMake(delta.x, delta.y) withEvent:ACTION_MOVE_MOTION];
+        }
     }
     lastFrameTime = frameTime;
 }
 
++ (void)resetLook {
+    lastFrameTime = lastXValue = lastYValue = 0;
+}
+
 + (void)unregisterControllerCallbacks:(GCController *)controller {
+    [self resetLook];
+    AZReleaseSource(AZPad);
     GCExtendedGamepad *gamepad = controller.extendedGamepad;
     gamepad.leftShoulder.pressedChangedHandler = nil;
     gamepad.rightShoulder.pressedChangedHandler = nil;

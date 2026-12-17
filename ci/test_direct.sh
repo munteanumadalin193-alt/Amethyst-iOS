@@ -30,7 +30,11 @@ import java.util.concurrent.*;
 public class Minecraft {
     static final Minecraft game = new Minecraft();
     public Minecraft mouseHandler = this, keyboardHandler = this;
-    static int keys, looks;
+    static int keys, looks, scrolls;
+    public void onScroll(long window,double x,double y) {
+        if (window!=702 || x!=0 || y!=-2) throw new AssertionError("scroll");
+        scrolls++;
+    }
     static int[] expected = {225,26,26,225,60,60,62,62,4,4,22,22,7,7,44,44,42,42,40,40};
     static StringBuilder typed = new StringBuilder();
     public void textInput(long window, String text) {
@@ -70,7 +74,7 @@ public class Minecraft {
             if(i>200) throw new AssertionError("queue not ready");
             Thread.sleep(10);
         }
-        while (clicks<2 || keys<expected.length || looks<1) {
+        while (clicks<2 || keys<expected.length || looks<1 || scrolls<1) {
             Runnable job=tasks.poll(3,TimeUnit.SECONDS);
             if(job==null) throw new AssertionError("lost input");
             job.run();
@@ -88,6 +92,7 @@ cat > "$work/submit.m" <<'OBJC'
 JNIEXPORT jboolean JNICALL Java_net_minecraft_client_Minecraft_simulate(JNIEnv *env,jclass cls) {
     @autoreleasepool {
         if (!AzaleaSubmit(.5,.45,-1,NO)) return JNI_FALSE;
+        AzaleaSubmit(0,-2,-6,NO);
         AzaleaSubmit(0,0,0,YES);
         AzaleaSubmit(0,0,0,NO);
         AzaleaSubmit(340,0,-2,YES);

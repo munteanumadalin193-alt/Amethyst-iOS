@@ -1,3 +1,6 @@
+#import "ios_uikit_bridge.h"
+#include "glfw_keycodes.h"
+#import <QuartzCore/CAMetalLayer.h>
 #import "CustomControlsViewController.h"
 #import "LauncherPreferences.h"
 #import "LauncherPreferencesViewController.h"
@@ -25,7 +28,9 @@ static UIView *menuSwipeView;
     [menuSwipeView addSubview:menuSwipeLineView];
     [self.rootView addSubview:menuSwipeView];
 
-    self.menuArray = @[@"game.menu.force_close", @"game.menu.log_output", @"game.menu.custom_controls", @"Settings"];
+    self.menuArray = @[@"game.menu.force_close", @"game.menu.log_output", @"game.menu.custom_controls", @"Settings",
+        @"Hitboxes", @"Client menu", @"Sprint lock", @"Sneak lock", @"2× zoom",
+        @"Keystrokes", @"Metal FPS HUD", @"Perspective", @"Debug screen", @"Skin & cape"];
 
     self.menuView = [[UITableView alloc] initWithFrame:CGRectMake(self.view.frame.size.width + 30.0, 0, 
         self.view.frame.size.width * 0.3 - 36.0 * 0.7, self.view.frame.size.height)];
@@ -35,7 +40,7 @@ static UIView *menuSwipeView;
     self.menuView.delegate = self;
     self.menuView.hidden = YES;
     self.menuView.layer.cornerRadius = 12;
-    self.menuView.scrollEnabled = NO;
+    self.menuView.scrollEnabled = YES;
     self.menuView.separatorInset = UIEdgeInsetsZero;
     [self.view addSubview:self.menuView];
 }
@@ -56,7 +61,7 @@ static CGPoint lastCenterPoint;
         self.rootView.center = CGPointMake(lastCenterPoint.x, centerY);
         self.rootView.transform = CGAffineTransformScale(CGAffineTransformIdentity, scale, scale);
         self.menuView.transform = CGAffineTransformScale(CGAffineTransformIdentity, (1.1-scale)*2.5, (1.1-scale)*2.5);
-        self.menuView.frame = CGRectMake(self.rootView.frame.size.width, self.rootView.frame.origin.y, self.menuView.frame.size.width, self.menuView.contentSize.height);
+        self.menuView.frame = CGRectMake(self.rootView.frame.size.width, self.rootView.frame.origin.y, self.menuView.frame.size.width, MIN(self.menuView.contentSize.height, self.view.safeAreaLayoutGuide.layoutFrame.size.height * 0.88));
     } completion:^(BOOL finished) {
         self.menuView.hidden = scale == 1.0;
         [self setNeedsUpdateOfHomeIndicatorAutoHidden];
@@ -83,7 +88,7 @@ static CGPoint lastCenterPoint;
         CGFloat scale = MAX(0.7, self.rootView.center.x / centerX);
         self.rootView.transform = CGAffineTransformScale(CGAffineTransformIdentity, scale, scale);
 
-        self.menuView.frame = CGRectMake(self.rootView.frame.size.width, self.rootView.frame.origin.y, self.menuView.frame.size.width,  self.menuView.contentSize.height);
+        self.menuView.frame = CGRectMake(self.rootView.frame.size.width, self.rootView.frame.origin.y, self.menuView.frame.size.width,  MIN(self.menuView.contentSize.height, self.view.safeAreaLayoutGuide.layoutFrame.size.height * 0.88));
         // scale is in range of 0.7-1
         // 1.1 - scale produces in range of 0.4-0.1
         // result in transform scale range of 1-0.25
@@ -183,7 +188,15 @@ static CGPoint lastCenterPoint;
     }
     cell.backgroundColor = UIColor.systemFillColor;
 
-    cell.textLabel.text = localize(self.menuArray[indexPath.row], nil);
+    NSInteger row = indexPath.row;
+    cell.textLabel.text = row < 4 ? localize(self.menuArray[row], nil) : self.menuArray[row];
+    cell.textLabel.adjustsFontSizeToFitWidth = YES;
+    cell.detailTextLabel.text = row == 4 ? @"F3 + B" : row == 5 ? @"Right Shift · mod" : nil;
+    BOOL enabled = (row == 6 && self.sprintLocked) || (row == 7 && self.sneakLocked) ||
+        (row == 8 && !CGAffineTransformIsIdentity(self.surfaceView.transform)) ||
+        (row == 9 && self.inputHUD && !self.inputHUD.hidden) ||
+        (row == 10 && getPrefBool(@"video.performance_hud"));
+    cell.accessoryType = enabled ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 
     return cell;
 }
@@ -191,6 +204,14 @@ static CGPoint lastCenterPoint;
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:NO];
     [self didSelectMenuItem:indexPath.row];
+}
+
+- (void)releaseOverlayKeys {
+    if (self.sprintLocked) AZLockKey(GLFW_KEY_LEFT_CONTROL, NO);
+    if (self.sneakLocked) AZLockKey(GLFW_KEY_LEFT_SHIFT, NO);
+    self.sprintLocked = self.sneakLocked = NO;
+    self.surfaceView.transform = CGAffineTransformIdentity;
+    [self.menuView reloadData];
 }
 
 - (void)didSelectMenuItem:(int)item {
@@ -207,6 +228,66 @@ static CGPoint lastCenterPoint;
         case 3:
             [self actionOpenPreferences];
             break;
+        case 4: {
+            // Let both SDL's held state and GLFW's key buffer see F3 during B.
+            CallbackBridge_nativeSendKey(GLFW_KEY_F3, 0, 1, 0);
+            CallbackBridge_nativeSendKey(GLFW_KEY_B, 0, 1, 0);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                CallbackBridge_nativeSendKey(GLFW_KEY_B, 0, 0, 0);
+                CallbackBridge_nativeSendKey(GLFW_KEY_F3, 0, 0, 0);
+            });
+            break;
+        }
+        case 5:
+        case 11:
+        case 12: {
+            int key = item == 5 ? GLFW_KEY_RIGHT_SHIFT : item == 11 ? GLFW_KEY_F5 : GLFW_KEY_F3;
+            CallbackBridge_nativeSendKey(key, 0, 1, 0);
+            CallbackBridge_nativeSendKey(key, 0, 0, 0);
+            break;
+        }
+        case 6:
+            self.sprintLocked = !self.sprintLocked;
+            AZLockKey(GLFW_KEY_LEFT_CONTROL, self.sprintLocked);
+            break;
+        case 7:
+            self.sneakLocked = !self.sneakLocked;
+            AZLockKey(GLFW_KEY_LEFT_SHIFT, self.sneakLocked);
+            break;
+        case 8:
+            if (isGrabbing) self.surfaceView.transform = CGAffineTransformIsIdentity(self.surfaceView.transform)
+                ? CGAffineTransformMakeScale(2, 2) : CGAffineTransformIdentity;
+            break;
+        case 9:
+            if (!self.inputHUD) {
+                UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(24, 24, 1, 1)];
+                label.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightBold];
+                label.textColor = UIColor.whiteColor;
+                label.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.65];
+                label.userInteractionEnabled = NO;
+                self.inputHUD = label;
+                [self.rootView addSubview:label];
+            } else self.inputHUD.hidden = !self.inputHUD.hidden;
+            break;
+        case 10: {
+            if (@available(iOS 16, tvOS 16, *)) {
+                if ([self.surfaceView.layer isKindOfClass:CAMetalLayer.class]) {
+                    BOOL on = !getPrefBool(@"video.performance_hud");
+                    setPrefBool(@"video.performance_hud", on);
+                    ((CAMetalLayer *)self.surfaceView.layer).developerHUDProperties = on ? @{@"mode":@"default"} : nil;
+                    break;
+                }
+            }
+            showDialog(@"Metal FPS HUD", @"Requires a Metal surface on iOS 16 or later.");
+            return;
+        }
+        case 13:
+            [self showAppearance];
+            return;
+    }
+    if (item >= 4) {
+        [self.menuView reloadData];
+        [self animateMenuScale:1 duration:0.2];
     }
 }
 
@@ -218,7 +299,7 @@ static CGPoint lastCenterPoint;
     }
 
     self.menuView.frame = CGRectMake(self.rootView.frame.size.width, self.rootView.frame.origin.y,
-        frame.size.width*0.3 - 30.0*0.7, self.menuView.contentSize.height);
+        frame.size.width*0.3 - 30.0*0.7, MIN(self.menuView.contentSize.height, self.view.safeAreaLayoutGuide.layoutFrame.size.height * 0.88));
 }
 
 @end

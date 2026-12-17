@@ -7,5 +7,6 @@
 + (void)registerControllerCallbacks:(GCController *)controller;
 + (void)unregisterControllerCallbacks:(GCController *)controller;
 + (void)tick;
++ (void)resetLook;
 
 @end

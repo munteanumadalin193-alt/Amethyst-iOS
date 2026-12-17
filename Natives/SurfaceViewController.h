@@ -25,6 +25,8 @@ CGPoint lastVirtualMousePoint;
 - (void)sendTouchPoint:(CGPoint)location withEvent:(int)event;
 - (void)updateSavedResolution;
 - (void)updateGrabState;
+@property(nonatomic) UILabel *inputHUD;
+@property(nonatomic) BOOL sprintLocked, sneakLocked;
 
 + (GameSurfaceView *)surface;
 + (BOOL)isRunning;
@@ -51,8 +53,13 @@ CGPoint lastVirtualMousePoint;
 
 @interface SurfaceViewController(Navigation)<UIGestureRecognizerDelegate, UITableViewDataSource, UITableViewDelegate>
 
+- (void)releaseOverlayKeys;
 - (void)actionOpenNavigationMenu;
 - (void)didSelectMenuItem:(int)item;
 - (void)viewWillTransitionToSize_Navigation:(CGRect)frame;
 
+@end
+
+@interface SurfaceViewController(Appearance)<UIDocumentPickerDelegate>
+- (void)showAppearance;
 @end

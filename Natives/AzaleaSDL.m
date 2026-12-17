@@ -46,7 +46,15 @@ __attribute__((constructor)) static void startInput(void) {
             object:nil queue:nil usingBlock:^(NSNotification *note) {
             NSDictionary *input = note.userInfo;
             pthread_mutex_lock(&lock);
-            if (input[@"button"]) {
+            if (input[@"wheel"]) {
+                AzaleaSDLEvent e = {0};
+                e.wheel.type = 0x403;
+                e.wheel.x = [input[@"x"] floatValue];
+                e.wheel.y = [input[@"y"] floatValue];
+                e.wheel.integerX = (int)e.wheel.x;
+                e.wheel.integerY = (int)e.wheel.y;
+                enqueue(&e);
+            } else if (input[@"button"]) {
                 AzaleaButton(&cursor, enqueue, 1, [input[@"button"] intValue], [input[@"down"] boolValue]);
             } else {
                 AzaleaMotion(&cursor, enqueue, 1, [input[@"x"] floatValue], [input[@"y"] floatValue],
@@ -103,6 +111,12 @@ static bool readPointer(void *out, bool consume, uint32_t low, uint32_t high) {
     pthread_mutex_unlock(&lock);
     event.motion.windowID = wid;
     event.motion.timestamp = SDL_GetTicksNS();
+    if (event.motion.type == 0x403) {
+        event.wheel.mouseX = delivered.x;
+        event.wheel.mouseY = delivered.y;
+        memcpy(out, &event, sizeof(event));
+        return true;
+    }
     event.motion.x = fminf(w-1, fmaxf(0, event.motion.x*w));
     event.motion.y = fminf(h-1, fmaxf(0, event.motion.y*h));
     if (event.motion.type == 0x400) {

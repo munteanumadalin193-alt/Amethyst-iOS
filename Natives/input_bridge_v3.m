@@ -1,3 +1,5 @@
+#include <string.h>
+#include "amethyst_rust.h"
 /*
  * V3 input bridge implementation.
  *
@@ -263,21 +265,32 @@ void handleFramebufferSizeJava(void* window, int w, int h) {
     (*runtimeJNIEnvPtr)->CallStaticVoidMethod(runtimeJNIEnvPtr, vmGlfwClass, method_internalWindowSizeChanged, (long)window, w, h);
 }
 
+// GLFW calls once per window, then rewinds. Replay one stable batch to
+// every window without dropping events submitted during callbacks.
+static size_t batchCount;
+static bool batchReady;
 void pojavPumpEvents(void* window) {
     static BOOL setInputReady = NO;
     if(!setInputReady) {
         setInputReady = YES;
         CallbackBridge_nativeSetInputReady(YES);
     }
-    //__android_log_print(ANDROID_LOG_INFO, "input_bridge_v3", "pojavPumpevents %d", eventCounter);
-    size_t counter = atomic_load_explicit(&eventCounter, memory_order_acquire);
+    if (!batchReady) {
+        AmEvent next;
+        while (batchCount < sizeof(events)/sizeof(events[0]) && am_pop(&next)) {
+            events[batchCount++] = (GLFWInputEvent){
+                .type=next.kind, .i1=next.a, .i2=next.b, .i3=next.c, .i4=next.d
+            };
+        }
+        batchReady = true;
+    }
     if((cLastX != cursorX || cLastY != cursorY) && GLFW_invoke_CursorPos) {
         cLastX = cursorX;
         cLastY = cursorY;
         if (isUseStackQueueCall)
             GLFW_invoke_CursorPos(window, cursorX, cursorY);
     }
-    for(size_t i = 0; i < counter; i++) {
+    for(size_t i = 0; i < batchCount; i++) {
         GLFWInputEvent event = events[i];
         switch(event.type) {
             case EVENT_TYPE_CHAR:
@@ -305,10 +318,10 @@ void pojavPumpEvents(void* window) {
                 break;
         }
     }
-    atomic_store_explicit(&eventCounter, counter, memory_order_release);
 }
 void pojavRewindEvents() {
-    atomic_store_explicit(&eventCounter, 0, memory_order_release);
+    batchCount = 0;
+    batchReady = false;
 }
 
 JNIEXPORT void JNICALL
@@ -333,29 +346,15 @@ Java_org_lwjgl_glfw_GLFW_glfwSetCursorPos(JNIEnv *env, jclass clazz, jlong windo
 }
 
 void sendData(short type, int i1, int i2, short i3, short i4) {
-    size_t counter = atomic_load_explicit(&eventCounter, memory_order_acquire);
-    if (counter < 7999) {
-        GLFWInputEvent *event = &events[counter++];
-        event->type = type;
-        event->i1 = i1;
-        event->i2 = i2;
-        event->i3 = i3;
-        event->i4 = i4;
-    }
-    atomic_store_explicit(&eventCounter, counter, memory_order_release);
+    bool release = (type == EVENT_TYPE_KEY && !i3) || (type == EVENT_TYPE_MOUSE_BUTTON && !i2);
+    am_push((AmEvent){type, i1, i2, i3, i4}, release);
 }
 
-void sendDataFloat(short type, float i1, float i2, short i3, short i4) {
-    size_t counter = atomic_load_explicit(&eventCounter, memory_order_acquire);
-    if (counter < 7999) {
-        GLFWInputEvent *event = &events[counter++];
-        event->type = type;
-        event->f1 = i1;
-        event->f2 = i2;
-        event->i3 = i3;
-        event->i4 = i4;
-    }
-    atomic_store_explicit(&eventCounter, counter, memory_order_release);
+void sendDataFloat(short type, float x, float y, short i3, short i4) {
+    AmEvent e = {.kind=type, .c=i3, .d=i4};
+    memcpy(&e.a, &x, sizeof(x));
+    memcpy(&e.b, &y, sizeof(y));
+    am_push(e, false);
 }
 
 void closeGLFWWindow() {
@@ -551,7 +550,45 @@ char getKeyModifiers(int key, int action) {
     return currMods;
 }
 
+static atomic_uint movement, lockedKeys, physicalKeys;
+static unsigned movementBit(int key) {
+    switch (key) {
+        case GLFW_KEY_W: return 1;
+        case GLFW_KEY_A: return 2;
+        case GLFW_KEY_S: return 4;
+        case GLFW_KEY_D: return 8;
+        case GLFW_KEY_SPACE: return 16;
+        case GLFW_KEY_LEFT_SHIFT: return 32;
+        case GLFW_KEY_LEFT_CONTROL: return 64;
+        default: return 0;
+    }
+}
+unsigned AZMovementKeys(void) { return atomic_load(&movement); }
+
+static void sendResolvedKey(int key, int scancode, int action, int mods);
+void AZLockKey(int key, BOOL held) {
+    unsigned bit = movementBit(key);
+    if (held) atomic_fetch_or(&lockedKeys, bit);
+    else atomic_fetch_and(&lockedKeys, ~bit);
+    if (!(atomic_load(&physicalKeys) & bit)) sendResolvedKey(key, 0, held, 0);
+}
+
 void CallbackBridge_nativeSendKey(int key, int scancode, int action, int mods) {
+    unsigned bit = movementBit(key);
+    if (bit) {
+        if (action) atomic_fetch_or(&physicalKeys, bit);
+        else atomic_fetch_and(&physicalKeys, ~bit);
+        if (atomic_load(&lockedKeys) & bit) return;
+    }
+    sendResolvedKey(key, scancode, action, mods);
+}
+
+static void sendResolvedKey(int key, int scancode, int action, int mods) {
+    unsigned bit = movementBit(key);
+    if (bit) {
+        if (action) atomic_fetch_or(&movement, bit);
+        else atomic_fetch_and(&movement, ~bit);
+    }
     if (AzaleaSubmit(key, mods, -2, action != 0)) return;
     if (GLFW_invoke_Key && isInputReady) {
         keyDownBuffer[MAX(0, key-31)]=(jbyte)action;
@@ -618,6 +655,12 @@ void CallbackBridge_nativeSendScreenSize(int width, int height) {
 }
 
 void CallbackBridge_nativeSendScroll(CGFloat xoffset, CGFloat yoffset) {
+    if (AzaleaSubmit(xoffset, yoffset, -6, NO)) return;
+    if (!GLFW_invoke_Scroll && getenv("AZALEA_SDL_INPUT")) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"dev.munteanu.azalea.pointer"
+            object:nil userInfo:@{@"wheel":@YES, @"x":@(xoffset), @"y":@(yoffset)}];
+        return;
+    }
     if (GLFW_invoke_Scroll && isInputReady) {
         if (isUseStackQueueCall) {
             sendDataFloat(EVENT_TYPE_SCROLL, xoffset, yoffset, 0, 0);

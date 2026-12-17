@@ -174,6 +174,7 @@ add_executable(AngelAuraAmethyst
   SurfaceViewController+ExternalDisplay.m
   SurfaceViewController+LogView.m
   SurfaceViewController+Navigation.m
+  SurfaceViewController+Appearance.m
   TrackedTextField.m
   egl_bridge.m
   input_bridge_v3.m

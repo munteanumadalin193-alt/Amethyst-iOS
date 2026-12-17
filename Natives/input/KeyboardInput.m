@@ -1,3 +1,4 @@
+#import "../AzaleaGamePointer.h"
 #import "KeyboardInput.h"
 #import "../utils.h"
 
@@ -6,6 +7,16 @@
 @implementation KeyboardInput
 
 int keycodeTable[UIKeyboardHIDUsageKeyboardRightGUI+1];
+
+static BOOL hardwareDown[UIKeyboardHIDUsageKeyboardRightGUI+1];
+
++ (void)releaseHardwareKeys {
+    for (NSUInteger i = 0; i < sizeof(hardwareDown)/sizeof(hardwareDown[0]); i++) {
+        if (!hardwareDown[i]) continue;
+        hardwareDown[i] = NO;
+        CallbackBridge_nativeSendKey(keycodeTable[i], 0, 0, 0);
+    }
+}
 
 + (void)initKeycodeTable {
     for (int i = UIKeyboardHIDUsageKeyboardA; i <= UIKeyboardHIDUsageKeyboardZ; i++) {
@@ -106,15 +117,19 @@ int keycodeTable[UIKeyboardHIDUsageKeyboardRightGUI+1];
     }
 
     // send the keycode
-    int keycode = keycodeTable[key.keyCode];
+    NSUInteger usage = key.keyCode;
+    int keycode = usage < sizeof(keycodeTable)/sizeof(keycodeTable[0]) ? keycodeTable[usage] : 0;
     if (keycode != 0) {
+        hardwareDown[usage] = isDown;
         CallbackBridge_nativeSendKey(keycode, 0 /* scancode */, isDown, modifiers);
     } else {
         NSLog(@"KeyboardInput: Unhandled key %lu", (unsigned long)key.keyCode);
     }
 
     // key.characters.length < 11: skip sending characters if the string starts with UIKeyInput
-    if (isDown && key.characters.length < 11) {
+    if (isDown && key.characters.length < 11 && ![key.characters hasPrefix:@"UIKeyInput"] &&
+        !(key.modifierFlags & (UIKeyModifierControl | UIKeyModifierCommand))) {
+        if (AzaleaText(key.characters)) return YES;
         for (int i = 0; i < key.characters.length; i++) {
             int keychar = [key.characters characterAtIndex:i];
             CallbackBridge_nativeSendCharMods(keychar, modifiers);

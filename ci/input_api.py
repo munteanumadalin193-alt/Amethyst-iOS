@@ -44,3 +44,11 @@ with tempfile.TemporaryDirectory() as tmp:
                 print("REFS", [s.split('// ')[-1] for s in block.splitlines() if '// ' in s and re.search('Field |Method ',s)][:48])
                 if 'isLeftMouse' in title or 'isRightMouse' in title or 'isMiddleMouse' in title or 'handleMouseButtonEvent' in title:
                     print("CONSTANTS",re.findall(r'iconst_\w+|bipush +\d+|if_icmp\w+|ifeq|ifne',block))
+    for cls in ['com.mojang.blaze3d.platform.SDLEventHandler','net.minecraft.client.MouseHandler','net.minecraft.client.Minecraft','net.minecraft.util.thread.BlockableEventLoop']:
+        code=subprocess.check_output(['javap','-classpath',jar,'-p','-c',cls],text=True)
+        for block in code.split('\n\n'):
+            title=block.splitlines()[0] if block else ''
+            if re.search(r'lambda\$handleMouse| getScaled[XY]|getScaled.*[XY]| onMove\(| getWindowHandle\(| handleAccumulatedMovement| getScaledPosition',title):
+                print('INPUT',title, [x.split('// ')[-1] for x in block.splitlines() if '// ' in x and 'Method ' in x])
+            if ' void execute(' in title or 'class net.minecraft.client.Minecraft ' in title or 'class net.minecraft.util.thread.BlockableEventLoop' in title:
+                print('EXECUTOR',title,block.splitlines()[1:2])

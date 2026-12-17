@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: azalea-ios-intel-${{ github.ref }}
+  group: azalea-ios-ipa-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,7 +35,16 @@ jobs:
 
       - name: Check build tools
         run: |
-          brew install make ldid
+          brew install make
+          # Homebrew no longer provides Intel bottles for ldid and its dependencies.
+          # Verify the pinned macOS tool before putting it on the build PATH.
+          mkdir -p "$RUNNER_TEMP/azalea-tools"
+          tool="$RUNNER_TEMP/azalea-tools/ldid"
+          curl --retry 3 -fsSL -o "$tool" 'https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64'
+          echo "d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6  $tool" | shasum -a 256 -c -
+          chmod 755 "$tool"
+          export PATH="$RUNNER_TEMP/azalea-tools:$PATH"
+          echo "$RUNNER_TEMP/azalea-tools" >> "$GITHUB_PATH"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
           "$JAVA_HOME/bin/javac" -version

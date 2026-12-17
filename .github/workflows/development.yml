@@ -13,7 +13,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  input-api:
+    if: contains(github.event.head_commit.message, '[input-api]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: python3 ci/input_api.py
   build:
+    if: "!contains(github.event.head_commit.message, '[input-api]')"
     name: Build SideStore IPA
     runs-on: macos-15-intel
     timeout-minutes: 55

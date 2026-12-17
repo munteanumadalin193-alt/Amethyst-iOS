@@ -187,6 +187,9 @@ endif()
 
 target_link_libraries(AngelAuraAmethyst
   PUBLIC AFNetworking
+  "${AMETHYST_RUST}"
+  "-framework Security"
+  iconv
   lzma
   "-F'${CMAKE_CURRENT_LIST_DIR}/build'"
   "-F'${CMAKE_CURRENT_LIST_DIR}/resources/Frameworks'"

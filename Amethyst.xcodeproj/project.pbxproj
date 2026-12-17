@@ -45,11 +45,11 @@
 /* Begin PBXLegacyTarget section */
 		054957C52986E8DC00EFD4CE /* Angel Aura Amethyst */ = {
 			isa = PBXLegacyTarget;
-			buildArgumentsString = "-j$(sysctl -n hw.ncpu) dsym package";
+			buildArgumentsString = "ci/xcode-build.sh aarch64-apple-ios";
 			buildConfigurationList = 054957C82986E8DC00EFD4CE /* Build configuration list for PBXLegacyTarget "Angel Aura Amethyst" */;
 			buildPhases = (
 			);
-			buildToolPath = /usr/local/bin/gmake;
+			buildToolPath = /bin/bash;
 			buildWorkingDirectory = "";
 			dependencies = (
 			);

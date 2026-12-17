@@ -256,7 +256,18 @@ check:
 		$(info $(shell printf "%-20s" "$(v)") = $(value $(v)))) \
 	)
 
-native: dep_mg
+RUST_TARGET ?= aarch64-apple-ios
+RUST_ARCHIVE := $(SOURCEDIR)/rust_core/target/$(RUST_TARGET)/release/libamethyst_core.a
+export PATH := $(HOME)/.cargo/bin:$(PATH)
+
+.PHONY: rust rust-header
+rust:
+	cd rust_core && IPHONEOS_DEPLOYMENT_TARGET=14.0 cargo build --locked --release --target $(RUST_TARGET) --target-dir target
+
+rust-header:
+	cd rust_core && cbindgen --output ../Natives/amethyst_rust.h
+
+native: dep_mg rust
 	echo '[Amethyst v$(VERSION)] native - start'
 	mkdir -p $(WORKINGDIR)
 	cd $(WORKINGDIR) && cmake \
@@ -268,6 +279,7 @@ native: dep_mg
 		-DCMAKE_OSX_ARCHITECTURES=arm64 \
 		-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
 		-DCMAKE_C_FLAGS="-arch arm64" \
+		-DAMETHYST_RUST="$(RUST_ARCHIVE)" \
 		-DCONFIG_BRANCH="$(BRANCH)" \
 		-DCONFIG_COMMIT="$(COMMIT)" \
 		-DCONFIG_RELEASE=$(RELEASE) \

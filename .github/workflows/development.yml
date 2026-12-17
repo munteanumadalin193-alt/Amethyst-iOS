@@ -2,7 +2,7 @@ name: Azalea iOS IPA
 
 on:
   push:
-    branches: [azalea-ios]
+    branches: [azalea-ios, feat/azalea-port-rust-core]
   workflow_dispatch:
 
 permissions:
@@ -46,6 +46,13 @@ jobs:
           distribution: zulu
           java-version: '8'
           architecture: x64
+
+      - name: Test Rust core and install iOS standard library
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable
+          cargo test --locked --manifest-path rust_core/Cargo.toml
+          cargo check --locked --target aarch64-apple-ios --manifest-path rust_core/Cargo.toml
 
       - name: Check build tools
         run: |

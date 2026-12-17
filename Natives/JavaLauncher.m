@@ -19,6 +19,51 @@
 #import "PLLogOutputView.h"
 #import "PLProfiles.h"
 
+
+#import <Metal/Metal.h>
+#import <objc/runtime.h>
+
+// Older SPIRV-Cross emits a helper named "vertex", reserved by Metal.
+// Rewrite only the exact helper declaration and its calls, not stage qualifiers.
+static NSString *AzaleaFixMetalSource(NSString *source) {
+    if (![source containsString:@"float3 vertex(thread const int&"]) return source;
+    NSString *fixed = [source stringByReplacingOccurrencesOfString:@"\\bvertex(?=\\s*\\()"
+        withString:@"azalea_cloud_vertex_helper"
+        options:NSRegularExpressionSearch range:NSMakeRange(0, source.length)];
+    NSLog(@"[AzaleaMetal] Renamed reserved cloud shader helper");
+    return fixed;
+}
+
+static void AzaleaInstallMetalShaderFix(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        if (!device) return;
+        Class cls = object_getClass(device);
+        SEL sync = @selector(newLibraryWithSource:options:error:);
+        Method method = class_getInstanceMethod(cls, sync);
+        if (method) {
+            IMP original = method_getImplementation(method);
+            IMP replacement = imp_implementationWithBlock(^id(id self, NSString *source, MTLCompileOptions *options, NSError **error) {
+                return ((id (*)(id, SEL, NSString *, MTLCompileOptions *, NSError **))original)
+                    (self, sync, AzaleaFixMetalSource(source), options, error);
+            });
+            class_replaceMethod(cls, sync, replacement, method_getTypeEncoding(method));
+        }
+        SEL async = @selector(newLibraryWithSource:options:completionHandler:);
+        method = class_getInstanceMethod(cls, async);
+        if (method) {
+            IMP original = method_getImplementation(method);
+            IMP replacement = imp_implementationWithBlock(^(id self, NSString *source, MTLCompileOptions *options, MTLNewLibraryCompletionHandler handler) {
+                ((void (*)(id, SEL, NSString *, MTLCompileOptions *, MTLNewLibraryCompletionHandler))original)
+                    (self, async, AzaleaFixMetalSource(source), options, handler);
+            });
+            class_replaceMethod(cls, async, replacement, method_getTypeEncoding(method));
+        }
+        NSLog(@"[AzaleaMetal] Installed shader source compatibility fix");
+    });
+}
+
 #define fm NSFileManager.defaultManager
 
 extern char **environ;
@@ -407,6 +452,7 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         return -2;
     }
 
+    AzaleaInstallMetalShaderFix();
     NSLog(@"[Init] Calling JLI_Launch");
 
     // Cr4shed known issue: exit after crash dump,

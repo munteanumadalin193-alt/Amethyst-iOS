@@ -1,3 +1,5 @@
+#import "AZTransfer.h"
+#import "AZJavaRuntime.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "WFWorkflowProgressView.h"
 #import "LauncherNavigationController.h"
@@ -67,7 +69,7 @@ static WFWorkflowProgressView* currentProgressView;
     self.sortedJavaVersions = @[@(DEFAULT_JRE)].mutableCopy;
 
     self.selectedRTTags = @[@"1_16_5_older", @"1_17_newer", @"execute_jar"];
-    self.selectedRuntimes = getPrefObject(@"java.java_homes");
+    self.selectedRuntimes = AZJavaHomes(getPrefObject(@"java.java_homes"));
 
     NSString *internalPath = [NSString stringWithFormat:@"%@/java_runtimes", NSBundle.mainBundle.bundlePath];
     NSString *externalPath = [NSString stringWithFormat:@"%s/java_runtimes", getenv("AME_HOME")];
@@ -283,6 +285,31 @@ static WFWorkflowProgressView* currentProgressView;
     }
 }
 
+- (void)installJava:(NSNumber *)major root:(NSString *)root home:(NSString *)home tag:(NSString *)tag {
+    self.tableView.userInteractionEnabled = NO;
+    self.navigationItem.rightBarButtonItem.enabled = NO;
+    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.navigationItem.titleView = spinner;
+    [spinner startAnimating];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        BOOL installed = am_install_java(root.fileSystemRepresentation, major.unsignedIntValue, AZFetch);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.navigationItem.titleView = nil;
+            self.tableView.userInteractionEnabled = YES;
+            self.navigationItem.rightBarButtonItem.enabled = YES;
+            if (!installed || !AZUsableJava(home, major.integerValue)) {
+                showDialog(@"Java download", @"Installation failed. Check connectivity, storage and the pinned runtime version.");
+                return;
+            }
+            [self addRuntimePath:home markInternal:NO];
+            self.selectedRuntimes[major.stringValue] = home.lastPathComponent;
+            ((NSMutableDictionary *)self.selectedRuntimes[@"0"])[tag] = major.stringValue;
+            setPrefObject(@"java.java_homes", self.selectedRuntimes);
+            [self.tableView reloadData];
+        });
+    });
+}
+
 #pragma mark Context Menu configuration
 
 - (void)tableView:(UITableView *)tableView openPickerAtIndexPath:(NSIndexPath *)indexPath minVersion:(NSInteger)minVer {
@@ -307,6 +334,20 @@ static WFWorkflowProgressView* currentProgressView;
             }]];
     }
 
+    NSString *root = [NSString stringWithFormat:@"%s/java_runtimes", getenv("AME_HOME")];
+    for (NSNumber *major in @[@8, @17, @21, @25]) {
+        if (major.integerValue < minVer) continue;
+        NSString *folder = [NSString stringWithFormat:@"azalea-java-%@", major];
+        NSString *home = [root stringByAppendingPathComponent:folder];
+        if (AZUsableJava(home, major.integerValue)) continue;
+        NSString *title = [NSString stringWithFormat:@"Java %@ · Download", major];
+        NSString *tag = self.selectedRTTags[indexPath.row];
+        __weak typeof(self) weakSelf = self;
+        [menuItems addObject:[UIAction actionWithTitle:title image:[UIImage systemImageNamed:@"arrow.down.circle"]
+            identifier:nil handler:^(UIAction *action) {
+                [weakSelf installJava:major root:root home:home tag:tag];
+            }]];
+    }
     cell.detailTextLabel.interactions = [NSArray new];
 
     if (menuItems.count == 0) {
@@ -388,6 +429,7 @@ styleForMenuWithConfiguration:(UIContextMenuConfiguration *)configuration
         return [NSString stringWithFormat:@"Error: %@", error.localizedDescription];
     }
 
+    if (![content containsString:@"JAVA_VERSION=\""]) return @"Error: Missing JAVA_VERSION";
     content = [content componentsSeparatedByString:@"JAVA_VERSION=\""][1];
     content = [content componentsSeparatedByString:@"\""][0];
     return content;
@@ -447,6 +489,7 @@ styleForMenuWithConfiguration:(UIContextMenuConfiguration *)configuration
     NSArray *files = [fm contentsOfDirectoryAtPath:path error:nil];
     BOOL isDir;
     for (NSString *file in files) {
+        if ([file hasPrefix:@"."]) continue;
         NSString *rtPath = [path stringByAppendingPathComponent:file];
         [fm fileExistsAtPath:rtPath isDirectory:&isDir];
         if (isDir) {

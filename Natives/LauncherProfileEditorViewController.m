@@ -1,3 +1,4 @@
+#import "AZJavaRuntime.h"
 #import "LauncherNavigationController.h"
 #import "LauncherPreferences.h"
 #import "LauncherProfileEditorViewController.h"
@@ -56,9 +57,12 @@
     NSArray *rendererList = getRendererNames(YES);
     NSArray *touchControlList = [self listFilesAtPath:[NSString stringWithFormat:@"%s/controlmap", getenv("AME_HOME")]];
     NSArray *gamepadControlList = [self listFilesAtPath:[NSString stringWithFormat:@"%s/controlmap/gamepads", getenv("AME_HOME")]];
-    NSMutableArray *javaList = [getPrefObject(@"java.java_homes") allKeys].mutableCopy;
-    [javaList sortUsingSelector:@selector(compare:)];
-    javaList[0] = @"(default)";
+    NSMutableArray *javaList = [AZJavaHomes(getPrefObject(@"java.java_homes")) allKeys].mutableCopy;
+    [javaList removeObject:@"0"];
+    [javaList sortUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        return [a compare:b options:NSNumericSearch];
+    }];
+    [javaList insertObject:@"(default)" atIndex:0];
 
     // Setup version picker
     [self setupVersionPicker];

@@ -1,4 +1,4 @@
-#include <CommonCrypto/CommonDigest.h>
+#import "AZTransfer.h"
 
 #import "authenticator/BaseAuthenticator.h"
 #import "installer/modpack/ModpackAPI.h"
@@ -159,7 +159,7 @@
     NSString *sha = url.stringByDeletingLastPathComponent.lastPathComponent;
     NSUInteger size = [assetIndex[@"size"] unsignedLongLongValue];
     NSURLSessionDownloadTask *task = [self createDownloadTask:url size:size sha:sha altName:name toPath:path success:^{
-        self.metadata[@"assetIndexObj"] = parseJSONFromFile(path);
+        self.metadata[@"assetIndexPath"] = path;
         success();
     }];
     [task resume];
@@ -200,43 +200,51 @@
     return tasks;
 }
 
-- (NSArray *)downloadClientAssets {
-    NSMutableArray *tasks = [NSMutableArray new];
-    NSDictionary *assets = self.metadata[@"assetIndexObj"];
-    if (!assets) {
-        return @[];
+static bool assetProgress(size_t context, size_t done, size_t total) {
+    AZTransfer *transfer = (AZTransfer *)context;
+    if (transfer->parent.cancelled) return false;
+    if (total && done && done % 32 == 0) {
+        NSProgress *batch = transfer->batch;
+        int64_t completed = (int64_t)(done * 10000 / total);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (batch.completedUnitCount < completed) batch.completedUnitCount = completed;
+        });
     }
-    for (NSString *name in assets[@"objects"]) {
-        NSDictionary *object = assets[@"objects"][name];
-        NSString *hash = object[@"hash"];
-        NSString *pathname = [NSString stringWithFormat:@"%@/%@", [hash substringToIndex:2], hash];
-        NSUInteger size = [object[@"size"] unsignedLongLongValue];
+    return true;
+}
 
-        NSString *path;
-        if ([assets[@"map_to_resources"] boolValue]) {
-            path = [NSString stringWithFormat:@"%s/resources/%@", getenv("GAME_DIR"), name];
-        } else {
-            path = [NSString stringWithFormat:@"%s/assets/objects/%@", getenv("GAME_DIR"), pathname];
-        }
+- (void)downloadClientAssets {
+    NSString *index = self.metadata[@"assetIndexPath"];
+    if (!index) return;
+    [self.metadata removeObjectForKey:@"assetIndexPath"];
+    NSString *root = @(getenv("GAME_DIR"));
+    BOOL verify = getPrefBool(@"general.check_sha");
+    // Offline accounts may reuse cached files, never fetch missing ones.
+    NSDictionary *account = BaseAuthenticator.current.authData;
+    BOOL authorized = [account[@"username"] hasPrefix:@"Demo."] || account[@"xboxGamertag"] != nil;
+    NSProgress *parent = self.progress;
+    NSProgress *batch = [NSProgress discreteProgressWithTotalUnitCount:10000];
+    [self.fileList addObject:@"Minecraft assets"];
+    [self.progressList addObject:batch];
+    parent.totalUnitCount += 10000;
+    self.textProgress.totalUnitCount = parent.totalUnitCount;
+    [parent addChild:batch withPendingUnitCount:10000];
 
-        /* Special case for 1.19+
-         * Since 1.19-pre1, setting the window icon on macOS invokes ObjC.
-         * However, if an IOException occurs, it won't try to set.
-         * We skip downloading the icon file to workaround this. */
-        if ([name hasSuffix:@"/minecraft.icns"]) {
-            [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-            continue;
-        }
-
-        NSString *url = [NSString stringWithFormat:@"https://resources.download.minecraft.net/%@", pathname];
-        NSURLSessionDownloadTask *task = [self createDownloadTask:url size:size sha:hash altName:name toPath:path success:nil];
-        if (task) {
-            [tasks addObject:task];
-        } else if (self.progress.cancelled) {
-            return nil;
-        }
-    }
-    return tasks;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        AZTransfer transfer = {parent, batch, authorized};
+        BOOL ok = am_assets(index.fileSystemRepresentation, root.fileSystemRepresentation,
+                            (size_t)&transfer, AZFetch, assetProgress, verify);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (parent.cancelled || parent != self.progress) return;
+            if (!ok) {
+                [self finishDownloadWithErrorString:authorized ?
+                    @"Could not read, download or verify the Minecraft assets. Check your connection and free space." :
+                    @"Missing assets require an online Minecraft account."];
+                return;
+            }
+            batch.completedUnitCount = batch.totalUnitCount;
+        });
+    });
 }
 
 - (void)downloadVersion:(NSDictionary *)version {
@@ -244,7 +252,8 @@
     [self downloadVersionMetadata:version success:^{
         [self downloadAssetMetadataWithSuccess:^{
             NSArray *libTasks = [self downloadClientLibraries];
-            NSArray *assetTasks = [self downloadClientAssets];
+            if (self.progress.cancelled) return;
+            [self downloadClientAssets];
             // Drop the 1 byte we set initially
             self.progress.totalUnitCount--;
             self.textProgress.totalUnitCount--;
@@ -257,8 +266,6 @@
                 return;
             }
             [libTasks makeObjectsPerformSelector:@selector(resume)];
-            [assetTasks makeObjectsPerformSelector:@selector(resume)];
-            [self.metadata removeObjectForKey:@"assetIndexObj"];
         }];
     }];
 }
@@ -336,25 +343,9 @@
         return existence;
     }
 
-    NSData *data = [NSData dataWithContentsOfFile:path];
-    if (data == nil) {
-        NSLog(@"[MCDL] SHA1 checker: file doesn't exist: %@", altName ? altName : path.lastPathComponent);
-        return NO;
-    }
-
-    unsigned char digest[CC_SHA1_DIGEST_LENGTH];
-    CC_SHA1(data.bytes, (CC_LONG)data.length, digest);
-    NSMutableString *localSHA = [NSMutableString stringWithCapacity:CC_SHA1_DIGEST_LENGTH * 2];
-    for(int i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
-        [localSHA appendFormat:@"%02x", digest[i]];
-    }
-
-    BOOL check = [sha isEqualToString:localSHA];
+    BOOL check = am_verify(path.fileSystemRepresentation, sha.UTF8String);
     if (!check || (getPrefBool(@"general.debug_logging") && logSuccess)) {
-        NSLog(@"[MCDL] SHA1 %@ for %@%@",
-          (check ? @"passed" : @"failed"), 
-          (altName ? altName : path.lastPathComponent),
-          (check ? @"" : [NSString stringWithFormat:@" (expected: %@, got: %@)", sha, localSHA]));
+        NSLog(@"[MCDL] Digest %@ for %@", check ? @"passed" : @"failed", altName ?: path.lastPathComponent);
     }
     return check;
 }

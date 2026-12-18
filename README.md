@@ -10,7 +10,19 @@ This experimental fork builds on [Amethyst for iOS](https://github.com/AngelAura
 
 ## Development
 
-Push to `azalea-ios` to run the hosted macOS build. The workflow builds the full IPA using the repository Makefile and checks its ZIP integrity, app identity, launcher JARs, renderer and embedded Java runtimes. Those checks do not test sign-in, JIT or gameplay on a real iPhone.
+See the [Azalea feature audit, Rust ABI and device checklist](docs/azalea-port.md). This branch adds a Rust static library. On macOS, install stable Rust with rustup alongside the existing Xcode, GNU Make, CMake, ldid and JDK 8 toolchain. From the repository root run
+
+```sh
+git submodule update --init --recursive
+rustup target add aarch64-apple-ios
+cargo test --locked --manifest-path rust_core/Cargo.toml
+bash ci/test_portable.sh
+gmake package PLATFORM=2 BOOTJDK="$(/usr/libexec/java_home -v 1.8)/bin"
+```
+
+The legacy target in `Amethyst.xcodeproj` runs the same Make build through `ci/xcode-build.sh`. The IPA is written under `artifacts/`. The generated header is committed. After an ABI change, install `cargo install cbindgen --version 0.29.4 --locked` and run `gmake rust-header`. Standalone arm64 simulator library checks use `rustup target add aarch64-apple-ios-sim` and `gmake rust RUST_TARGET=aarch64-apple-ios-sim`. The full app packaging target is for physical devices.
+
+Push to `azalea-ios` or `feat/azalea-port-rust-core` to run the hosted macOS build. The workflow builds the full IPA using the repository Makefile and checks its ZIP integrity, app identity, launcher JARs, renderer and embedded Java runtimes. Those checks do not test sign-in, JIT or gameplay on a real iPhone.
 
 On a device, confirm that the profile and version on Home change with the picker. Reopen Profiles after visiting Controls, check portrait and landscape layout, and verify the JIT indicator after returning to the app. Report issues on this fork.
 

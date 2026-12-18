@@ -12,6 +12,7 @@
 
 @interface MinecraftResourceDownloadTask ()
 @property AFURLSessionManager* manager;
+@property(nonatomic, copy) NSString *assetIndexPath;
 @end
 
 @implementation MinecraftResourceDownloadTask
@@ -153,13 +154,19 @@
         success();
         return;
     }
-    NSString *name = [NSString stringWithFormat:@"assets/indexes/%@.json", assetIndex[@"id"]];
+    NSString *identifier = assetIndex[@"id"];
+    if (![identifier isKindOfClass:NSString.class] || !identifier.length ||
+        ![identifier isEqualToString:identifier.lastPathComponent]) {
+        [self finishDownloadWithErrorString:@"Invalid asset index identifier."];
+        return;
+    }
+    NSString *name = [NSString stringWithFormat:@"assets/indexes/%@.json", identifier];
     NSString *path = [@(getenv("GAME_DIR")) stringByAppendingPathComponent:name];
     NSString *url = assetIndex[@"url"];
-    NSString *sha = url.stringByDeletingLastPathComponent.lastPathComponent;
+    NSString *sha = assetIndex[@"sha1"] ?: url.stringByDeletingLastPathComponent.lastPathComponent;
     NSUInteger size = [assetIndex[@"size"] unsignedLongLongValue];
     NSURLSessionDownloadTask *task = [self createDownloadTask:url size:size sha:sha altName:name toPath:path success:^{
-        self.metadata[@"assetIndexPath"] = path;
+        self.assetIndexPath = path;
         success();
     }];
     [task resume];
@@ -214,9 +221,9 @@ static bool assetProgress(size_t context, size_t done, size_t total) {
 }
 
 - (void)downloadClientAssets {
-    NSString *index = self.metadata[@"assetIndexPath"];
+    NSString *index = self.assetIndexPath;
     if (!index) return;
-    [self.metadata removeObjectForKey:@"assetIndexPath"];
+    self.assetIndexPath = nil;
     NSString *root = @(getenv("GAME_DIR"));
     BOOL verify = getPrefBool(@"general.check_sha");
     // Offline accounts may reuse cached files, never fetch missing ones.

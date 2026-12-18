@@ -38,7 +38,7 @@ static GameSurfaceView* pojavWindow;
 
 @interface SurfaceViewController ()<UITextFieldDelegate, UIGestureRecognizerDelegate> {
     AmSwipe _swipe;
-    NSUInteger _tapGeneration;
+    AmTap _tap;
     BOOL _holdingDrop;
 
 }
@@ -445,7 +445,7 @@ static GameSurfaceView* pojavWindow;
 }
 
 - (void)releasePointerButtons {
-    ++_tapGeneration;
+    am_tap_begin(&_tap, -1);
     for (int button = 0; button < 8; ++button) {
         if (am_reset_button(button)) CallbackBridge_nativeSendMouseButton(button, 0, 0);
     }
@@ -788,11 +788,13 @@ static GameSurfaceView* pojavWindow;
 
 - (void)tapMouseButton:(int)button {
     // A delayed tap release must never release a newer tap or a hardware hold.
-    AZReleaseSource(AZTap);
-    NSUInteger generation = ++_tapGeneration;
+    int previous = am_tap_begin(&_tap, button);
+    if (previous >= 0) AZButton(AZTap, previous, NO);
+    uint64_t generation = _tap.sequence;
     AZButton(AZTap, button, YES);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (self->_tapGeneration == generation) AZButton(AZTap, button, NO);
+        int release = am_tap_end(&self->_tap, generation);
+        if (release >= 0) AZButton(AZTap, release, NO);
     });
 }
 
@@ -917,7 +919,8 @@ static GameSurfaceView* pojavWindow;
     Class<AzaleaPointerSink> sink = (Class<AzaleaPointerSink>)NSClassFromString(@"AzaleaGamePointer");
     int mode = [sink respondsToSelector:@selector(creativeScreen)] ? [sink creativeScreen] : -1;
     return (mode == 1 || (mode < 0 && !virtualMouseEnabled)) &&
-        self.longPressGesture.state == UIGestureRecognizerStatePossible &&
+        self.longPressGesture.state != UIGestureRecognizerStateBegan &&
+        self.longPressGesture.state != UIGestureRecognizerStateChanged &&
         fabs(v.y) > 1.5 * fabs(v.x);
 }
 

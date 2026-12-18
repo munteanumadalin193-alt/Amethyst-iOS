@@ -25,6 +25,11 @@ typedef struct AmDelta {
   double y;
 } AmDelta;
 
+typedef struct AmTap {
+  uint64_t sequence;
+  uint32_t button_plus_one;
+} AmTap;
+
 typedef struct AmSwipe {
   double remainder;
   bool active;
@@ -58,6 +63,17 @@ struct AmDelta am_look(double x, double y, double dt);
 bool am_button(uint32_t button, uint32_t source, bool down);
 
 bool am_reset_button(uint32_t button);
+
+/**
+ * Main thread, zero-initialized caller-owned state. A negative button cancels.
+ * Returns the previous tap button to release or -1.
+ */
+int32_t am_tap_begin(struct AmTap *state, int32_t button);
+
+/**
+ * Returns the button to release or -1 for a stale timer.
+ */
+int32_t am_tap_end(struct AmTap *state, uint64_t sequence);
 
 /**
  * Main thread. Caller owns state, zero it at the start of each pan.

@@ -88,6 +88,7 @@ fn assets(
     check: bool,
 ) -> io::Result<()> {
     let index: Index = serde_json::from_slice(&fs::read(index)?)?;
+    let root = root.canonicalize()?;
     let mut seen = HashSet::new();
     let mut jobs = Vec::new();
     for (name, a) in index.objects {
@@ -104,6 +105,21 @@ fn assets(
         } else {
             root.join("assets/objects").join(&key)
         };
+        // Legacy resources use manifest names. Refuse links in the path
+        // before creating directories or removing an excluded icon.
+        let mut parent = dest.parent();
+        while let Some(dir) = parent {
+            if dir == root {
+                break;
+            }
+            if dir.is_symlink() {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            parent = dir.parent();
+        }
+        if dest.is_symlink() {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         if name.ends_with("/minecraft.icns") {
             let _ = fs::remove_file(dest);
             continue;
@@ -198,6 +214,12 @@ mod tests {
         };
         run("test", hash).unwrap();
         assert!(run("../out", hash).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(r, r.join("resources/link")).unwrap();
+            assert!(run("link/out", hash).is_err());
+            assert!(!r.join("out").exists());
+        }
         assert!(run("test", &"0".repeat(40)).is_err());
         assert!(verify(
             &r.join("resources/test"),

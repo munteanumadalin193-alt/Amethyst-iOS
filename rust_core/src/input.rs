@@ -45,11 +45,19 @@ impl<const N: usize> Ring<N> {
         }
     }
     fn push(&self, event: AmEvent, limit: usize) -> bool {
-        let Ok(pos) = self.tail.try_update(Relaxed, Relaxed, |p| {
-            (p.wrapping_sub(self.head.load(Acquire)) < limit).then(|| p.wrapping_add(1))
-        }) else {
-            return false;
-        };
+        let mut pos = self.tail.load(Relaxed);
+        loop {
+            if pos.wrapping_sub(self.head.load(Acquire)) >= limit {
+                return false;
+            }
+            match self
+                .tail
+                .compare_exchange_weak(pos, pos.wrapping_add(1), Relaxed, Relaxed)
+            {
+                Ok(_) => break,
+                Err(current) => pos = current,
+            }
+        }
         let slot = &self.slots[pos % N];
         unsafe {
             *slot.value.get() = event;
@@ -131,6 +139,39 @@ pub extern "C" fn am_reset_button(button: u32) -> bool {
         .get(button as usize)
         .is_some_and(|v| v.swap(0, AcqRel) != 0)
 }
+// UIKit owns the timer and storage. The sequence prevents late releases after
+// a second tap, focus loss or a cursor grab change.
+#[repr(C)]
+#[derive(Default)]
+pub struct AmTap {
+    pub sequence: u64,
+    pub button_plus_one: u32,
+}
+/// Main thread, zero-initialized caller-owned state. A negative button cancels.
+/// Returns the previous tap button to release or -1.
+#[no_mangle]
+pub unsafe extern "C" fn am_tap_begin(state: *mut AmTap, button: i32) -> i32 {
+    let Some(s) = state.as_mut() else { return -1 };
+    let previous = s.button_plus_one as i32 - 1;
+    s.sequence = s.sequence.wrapping_add(1);
+    s.button_plus_one = if (0..8).contains(&button) {
+        button as u32 + 1
+    } else {
+        0
+    };
+    previous
+}
+/// Returns the button to release or -1 for a stale timer.
+#[no_mangle]
+pub unsafe extern "C" fn am_tap_end(state: *mut AmTap, sequence: u64) -> i32 {
+    let Some(s) = state.as_mut() else { return -1 };
+    if s.sequence != sequence {
+        return -1;
+    }
+    let button = s.button_plus_one as i32 - 1;
+    s.button_plus_one = 0;
+    button
+}
 #[repr(C)]
 #[derive(Default)]
 pub struct AmSwipe {
@@ -153,6 +194,23 @@ pub unsafe extern "C" fn am_swipe(state: *mut AmSwipe, dy: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tap_change_and_cancellation() {
+        let mut t = AmTap::default();
+        unsafe {
+            assert_eq!(am_tap_begin(&mut t, 1), -1);
+            let first = t.sequence;
+            assert_eq!(am_tap_begin(&mut t, 0), 1);
+            let second = t.sequence;
+            assert_eq!(am_tap_end(&mut t, first), -1);
+            assert_eq!(am_tap_end(&mut t, second), 0);
+            assert_eq!(am_tap_end(&mut t, second), -1);
+            am_tap_begin(&mut t, 1);
+            let pending = t.sequence;
+            assert_eq!(am_tap_begin(&mut t, -1), 1);
+            assert_eq!(am_tap_end(&mut t, pending), -1);
+        }
+    }
     #[test]
     fn camera() {
         assert_eq!(am_look(0.03, 0.04, 1.), AmDelta::default());

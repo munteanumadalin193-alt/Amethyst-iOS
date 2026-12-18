@@ -138,12 +138,13 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         // Perform token refreshment on startup
         [self setInteractionEnabled:NO forDownloading:NO];
         id callback = ^(id status, BOOL success) {
-            status = [status description];
+            status = [status isKindOfClass:NSError.class] ? [status localizedDescription] : [status description];
             self.progressText.text = status;
-            if (status == nil) {
+            if (status == nil || !success) {
                 [self setInteractionEnabled:YES forDownloading:NO];
-            } else if (!success) {
-                showDialog(localize(@"Error", nil), status);
+            }
+            if (!success) {
+                showDialog(localize(@"Error", nil), status ?: @"Microsoft sign-in failed.");
             }
         };
         [BaseAuthenticator.current refreshTokenWithCallback:callback];
@@ -371,7 +372,7 @@ static void *ProgressObserverContext = &ProgressObserverContext;
         CGFloat currentTime = tv.tv_sec + tv.tv_usec / 1000000.0;
         NSInteger throughput = (completedUnitCount - lastCompletedUnitCount) / (currentTime - lastMsTime);
         progress.throughput = @(throughput);
-        progress.estimatedTimeRemaining = @((progress.totalUnitCount - completedUnitCount) / throughput);
+        progress.estimatedTimeRemaining = throughput > 0 ? @((progress.totalUnitCount - completedUnitCount) / throughput) : nil;
         lastCompletedUnitCount = completedUnitCount;
         lastSecTime = tv.tv_sec;
         lastMsTime = currentTime;

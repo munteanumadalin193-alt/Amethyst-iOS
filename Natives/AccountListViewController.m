@@ -195,7 +195,8 @@
 }
 
 - (void)actionLoginMicrosoft:(UITableViewCell *)sender {
-    NSURL *url = [NSURL URLWithString:@"https://login.live.com/oauth20_authorize.srf?client_id=00000000402b5328&response_type=code&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL&redirect_url=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf"];
+    NSString *state = NSUUID.UUID.UUIDString;
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://login.live.com/oauth20_authorize.srf?client_id=00000000402b5328&response_type=code&scope=service%%3A%%3Auser.auth.xboxlive.com%%3A%%3AMBI_SSL&redirect_url=https%%3A%%2F%%2Flogin.live.com%%2Foauth20_desktop.srf&state=%@", state]];
 
     self.authVC =
         [[ASWebAuthenticationSession alloc] initWithURL:url
@@ -208,10 +209,13 @@
             }
             return;
         }
-        // NSLog(@"URL returned = %@", [callbackURL absoluteString]);
 
         NSDictionary *queryItems = [self parseQueryItems:callbackURL.absoluteString];
-        if (queryItems[@"code"]) {
+        if (![queryItems[@"state"] isEqual:state]) {
+            showDialog(localize(@"Error", nil), @"Microsoft returned an unexpected session. Please sign in again.");
+            return;
+        }
+        if ([queryItems[@"code"] length]) {
             dispatch_async(dispatch_get_main_queue(), ^(){
                 self.modalInPresentation = YES;
                 self.tableView.userInteractionEnabled = NO;
@@ -231,7 +235,7 @@
                 // Ignore access denial responses
                 return;
             }
-            showDialog(localize(@"Error", nil), queryItems[@"error_description"]);
+            showDialog(localize(@"Error", nil), queryItems[@"error_description"] ?: @"Microsoft did not return an authorization code.");
         }
     }];
 
@@ -258,20 +262,17 @@
 }
 
 - (void)callbackMicrosoftAuth:(id)status success:(BOOL)success forCell:(UITableViewCell *)cell {
-    if (status != nil) {
-        if (success) {
-            cell.detailTextLabel.text = status;
-        } else {
-            self.modalInPresentation = NO;
-            self.tableView.userInteractionEnabled = YES;
-            [self removeActivityIndicatorFrom:cell];
-            cell.detailTextLabel.text = [status localizedDescription];
-            NSData *errorData = ((NSError *)status).userInfo[AFNetworkingOperationFailingURLResponseDataErrorKey];
-            NSString *errorStr = [[NSString alloc] initWithData:errorData encoding:NSUTF8StringEncoding];
-            NSLog(@"[MSA] Error: %@", errorStr);
-            showDialog(localize(@"Error", nil), errorStr);
-        }
-    } else if (success) {
+    if (!success) {
+        self.modalInPresentation = NO;
+        self.tableView.userInteractionEnabled = YES;
+        [self removeActivityIndicatorFrom:cell];
+        NSString *message = [status isKindOfClass:NSError.class] ? [status localizedDescription] :
+            ([status isKindOfClass:NSString.class] ? status : @"Microsoft sign-in failed.");
+        cell.detailTextLabel.text = message;
+        showDialog(localize(@"Error", nil), message);
+    } else if (status) {
+        cell.detailTextLabel.text = [status description];
+    } else {
         self.whenItemSelected();
         [self removeActivityIndicatorFrom:cell];
         [self dismissViewControllerAnimated:YES completion:nil];

@@ -27,6 +27,8 @@ CGPoint lastVirtualMousePoint;
 - (void)updateGrabState;
 @property(nonatomic) UILabel *inputHUD;
 @property(nonatomic) UIButton *clientShortcut;
+@property(nonatomic) UITableView *clientMenu;
+@property(nonatomic) BOOL clientZoomed;
 @property(nonatomic) BOOL sprintLocked, sneakLocked;
 
 + (GameSurfaceView *)surface;
@@ -56,6 +58,9 @@ CGPoint lastVirtualMousePoint;
 
 - (void)releaseOverlayKeys;
 - (void)layoutClientShortcut;
+- (void)layoutClientMenu;
+- (void)setGameZoom:(BOOL)zoom;
+- (BOOL)applyMetalHUD:(BOOL)visible;
 - (void)actionOpenNavigationMenu;
 - (void)didSelectMenuItem:(int)item;
 - (void)viewWillTransitionToSize_Navigation:(CGRect)frame;

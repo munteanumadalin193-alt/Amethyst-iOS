@@ -44,6 +44,7 @@ static GameSurfaceView* pojavWindow;
 }
 
 @property(nonatomic) NSDictionary* metadata;
+@property(nonatomic) CADisplayLink *inputDisplayLink;
 
 @property(nonatomic) TrackedTextField *inputTextField;
 @property(nonatomic) NSMutableArray* swipeableButtons;
@@ -115,15 +116,8 @@ static GameSurfaceView* pojavWindow;
         [GyroInput tick];
         [ControllerInput tick];
     };
-    CADisplayLink *displayLink = [CADisplayLink displayLinkWithTarget:tickInput selector:@selector(invoke)];
-    if (@available(iOS 15.0, tvOS 15.0, *)) {
-        if(getPrefBool(@"video.max_framerate")) {
-            displayLink.preferredFrameRateRange = CAFrameRateRangeMake(30, 120, 120);
-        } else {
-            displayLink.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
-        }
-    }
-    [displayLink addToRunLoop:NSRunLoop.currentRunLoop forMode:NSRunLoopCommonModes];
+    self.inputDisplayLink = [CADisplayLink displayLinkWithTarget:tickInput selector:@selector(invoke)];
+    [self.inputDisplayLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 
     CGFloat screenScale = UIScreen.mainScreen.scale;
 
@@ -145,6 +139,7 @@ static GameSurfaceView* pojavWindow;
     self.touchView = [[UIView alloc] initWithFrame:self.view.frame];
     self.touchView.backgroundColor = [UIColor colorWithRed:0 green:0 blue:0 alpha:1];
     self.touchView.multipleTouchEnabled = YES;
+    self.touchView.clipsToBounds = YES;
     [self.touchView addSubview:self.surfaceView];
 
     [self.rootView addSubview:self.touchView];
@@ -301,6 +296,27 @@ static GameSurfaceView* pojavWindow;
     [self launchMinecraft];
 }
 
+- (void)dealloc {
+    [_inputDisplayLink invalidate];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self layoutClientMenu];
+}
+
+- (void)updateFrameRate {
+    UIScreen *screen = self.view.window.screen ?: UIScreen.mainScreen;
+    NSInteger maximum = MAX(1, screen.maximumFramesPerSecond);
+    NSInteger target = getPrefBool(@"video.max_framerate") ? maximum : MIN(maximum, 60);
+    if (@available(iOS 15.0, tvOS 15.0, *)) {
+        // Request a steady refresh floor even with a completely static overlay.
+        self.inputDisplayLink.preferredFrameRateRange = CAFrameRateRangeMake(MIN(60, target), target, target);
+    } else {
+        self.inputDisplayLink.preferredFramesPerSecond = target;
+    }
+}
+
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
     [self layoutClientShortcut];
@@ -308,6 +324,7 @@ static GameSurfaceView* pojavWindow;
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    [self updateFrameRate];
     [self setNeedsUpdateOfPrefersPointerLocked];
 }
 
@@ -385,19 +402,14 @@ static GameSurfaceView* pojavWindow;
     [self updateAudioSettings];
     // Update resolution
     [self updateSavedResolution];
-    // Update performance HUD visibility
-    if (@available(iOS 16, tvOS 16, *)) {
-        if ([self.surfaceView.layer isKindOfClass:CAMetalLayer.class]) {
-            BOOL perfHUDEnabled = getPrefBool(@"video.performance_hud");
-            ((CAMetalLayer *)self.surfaceView.layer).developerHUDProperties = perfHUDEnabled ? @{@"mode": @"default"} : nil;
-        }
-    }
+    [self updateFrameRate];
+    [self applyMetalHUD:getPrefBool(@"video.performance_hud")];
     // Update pointer lock state
     [self setNeedsUpdateOfPrefersPointerLocked];
 }
 
 - (void)updateSavedResolution {
-    self.surfaceView.transform = CGAffineTransformIdentity;
+    [self setGameZoom:NO];
     for (UIWindowScene *scene in UIApplication.sharedApplication.connectedScenes.allObjects) {
         self.screenScale = scene.screen.scale;
         if (scene.session.role != UIWindowSceneSessionRoleApplication) {
@@ -475,6 +487,7 @@ static GameSurfaceView* pojavWindow;
 - (void)updateGrabState {
     [self releasePointerButtons];
     if (!isGrabbing) [self releaseOverlayKeys];
+    else if (getPrefBool(@"video.performance_hud")) [self applyMetalHUD:YES];
     [self layoutClientShortcut];
     // Update cursor position
     if (isGrabbing == JNI_TRUE) {
@@ -513,12 +526,11 @@ static GameSurfaceView* pojavWindow;
     NSString *controlFile = [PLProfiles resolveKeyForCurrentProfile:@"defaultTouchCtrl"];
     [self.ctrlView loadControlFile:controlFile];
 
-    ControlButton *menuButton;
+    ControlButton *menuButton = nil;
     for (ControlButton *button in self.ctrlView.subviews) {
         BOOL isSwipeable = [button.properties[@"isSwipeable"] boolValue];
 
         button.canBeHidden = YES;
-        BOOL isMenuButton = NO;
         for (int i = 0; i < 4; i++) {
             int keycodeInt = [button.properties[@"keycodes"][i] intValue];
             button.canBeHidden &= keycodeInt != SPECIALBTN_TOGGLECTRL && keycodeInt != SPECIALBTN_VIRTUALMOUSE;
@@ -546,9 +558,10 @@ static GameSurfaceView* pojavWindow;
 
     if (menuButton) {
         NSMutableArray *items = [NSMutableArray new];
+        __weak typeof(self) weakController = self;
         for (int i = 0; i < self.menuArray.count; i++) {
-            UIAction *item = [UIAction actionWithTitle:localize(self.menuArray[i], nil) image:nil identifier:nil
-                handler:^(id action) {[self didSelectMenuItem:i];}];
+            UIAction *item = [UIAction actionWithTitle:(i < 4 ? localize(self.menuArray[i], nil) : self.menuArray[i]) image:nil identifier:nil
+                handler:^(id action) {[weakController didSelectMenuItem:i];}];
             [items addObject:item];
         }
         menuButton.menu = [UIMenu menuWithTitle:@"" image:nil identifier:nil

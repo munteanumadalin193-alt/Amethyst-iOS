@@ -10,7 +10,8 @@
 
 @implementation SurfaceViewController(Navigation)
 
-static UIView *menuSwipeView;
+// Reuse the launcher actions, excluding navigation and the client menu itself.
+static const int clientItems[] = {4, 8, 6, 7, 9, 10, 11, 12, 13, 14, 15};
 - (void)initCategory_Navigation {
     UIPanGestureRecognizer *menuPanGesture = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handleRightEdge:)];
     menuPanGesture.delegate = self;
@@ -31,7 +32,7 @@ static UIView *menuSwipeView;
     self.menuArray = @[@"game.menu.force_close", @"game.menu.log_output", @"game.menu.custom_controls", @"Settings",
         @"Hitboxes", @"Client menu", @"Sprint lock", @"Sneak lock", @"2× zoom",
         @"Keystrokes", @"Metal FPS HUD", @"Perspective", @"Debug screen", @"Skin & cape",
-        @"Floating client button"];
+        @"Floating client button", @"Mod shortcut (Right Shift)"];
 
     self.menuView = [[UITableView alloc] initWithFrame:CGRectMake(self.view.frame.size.width + 30.0, 0, 
         self.view.frame.size.width * 0.3 - 36.0 * 0.7, self.view.frame.size.height)];
@@ -57,7 +58,7 @@ static UIView *menuSwipeView;
     button.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.6];
     button.tintColor = UIColor.whiteColor;
     button.accessibilityLabel = @"Client menu";
-    button.accessibilityHint = @"Sends Right Shift to a compatible client mod. Drag to reposition.";
+    button.accessibilityHint = @"Opens Azalea features. Drag to reposition.";
     [button setImage:[UIImage systemImageNamed:@"gamecontroller.fill"] forState:UIControlStateNormal];
     [button addTarget:self action:@selector(pressClientShortcut) forControlEvents:UIControlEventTouchUpInside];
     [button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(moveClientShortcut:)]];
@@ -66,9 +67,88 @@ static UIView *menuSwipeView;
     [self layoutClientShortcut];
 }
 
+- (void)dismissClientMenu {
+    [self.clientMenu.superview removeFromSuperview];
+    self.clientMenu = nil;
+}
+
+- (void)layoutClientMenu {
+    if (!self.clientMenu) return;
+    CGRect safe = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+    CGFloat width = MIN(344, MAX(0, safe.size.width - 32));
+    CGFloat height = MIN(52 + self.clientMenu.rowHeight * (sizeof(clientItems)/sizeof(clientItems[0])),
+                         MAX(0, safe.size.height - 24));
+    self.clientMenu.frame = CGRectMake(CGRectGetMidX(safe) - width/2,
+                                       CGRectGetMidY(safe) - height/2, width, height);
+}
+
 - (void)pressClientShortcut {
-    CallbackBridge_nativeSendKey(GLFW_KEY_RIGHT_SHIFT, 0, 1, 0);
-    CallbackBridge_nativeSendKey(GLFW_KEY_RIGHT_SHIFT, 0, 0, 0);
+    if (self.clientMenu) return;
+    // Keep the game view in place. The shade consumes taps outside the panel.
+    UIControl *shade = [[UIControl alloc] initWithFrame:self.view.bounds];
+    shade.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    shade.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.45];
+    shade.accessibilityViewIsModal = YES;
+    [shade addTarget:self action:@selector(dismissClientMenu) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:shade];
+
+    UITableView *menu = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.clientMenu = menu;
+    menu.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    menu.layer.cornerRadius = 18;
+    menu.rowHeight = 52;
+    menu.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    menu.dataSource = self;
+    menu.delegate = self;
+    [shade addSubview:menu];
+    [self layoutClientMenu];
+
+    UIButton *header = [UIButton buttonWithType:UIButtonTypeSystem];
+    header.frame = CGRectMake(0, 0, menu.bounds.size.width, 52);
+    header.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
+    [header setTitle:@"Azalea Client     ×" forState:UIControlStateNormal];
+    header.accessibilityLabel = @"Close Azalea Client";
+    [header addTarget:self action:@selector(dismissClientMenu) forControlEvents:UIControlEventTouchUpInside];
+    menu.tableHeaderView = header;
+    [menu reloadData];
+    [menu flashScrollIndicators];
+}
+
+- (void)setGameZoom:(BOOL)zoom {
+    self.clientZoomed = zoom;
+    // SDL embeds its own Metal view alongside GameSurfaceView. Magnify the
+    // shared viewport around its center without changing SDL drawable dimensions.
+    BOOL external = self.surfaceView.superview != self.touchView;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.touchView.layer.sublayerTransform = zoom && !external
+        ? CATransform3DMakeScale(2, 2, 1) : CATransform3DIdentity;
+    self.surfaceView.transform = zoom && external ? CGAffineTransformMakeScale(2, 2)
+                                                  : CGAffineTransformIdentity;
+    [CATransaction commit];
+}
+
+// SDL can attach a Metal descendant after the launcher surface has been created.
+static CAMetalLayer *frontMetalLayer(UIView *view) {
+    if (view.hidden || view.alpha == 0) return nil;
+    for (UIView *child in view.subviews.reverseObjectEnumerator) {
+        CAMetalLayer *layer = frontMetalLayer(child);
+        if (layer) return layer;
+    }
+    return [view.layer isKindOfClass:CAMetalLayer.class] ? (CAMetalLayer *)view.layer : nil;
+}
+
+- (BOOL)applyMetalHUD:(BOOL)visible {
+    if (@available(iOS 16, tvOS 16, *)) {
+        CAMetalLayer *layer = frontMetalLayer(self.touchView) ?: frontMetalLayer(self.surfaceView);
+        if (!layer) return NO;
+        if (layer != self.surfaceView.layer && [self.surfaceView.layer isKindOfClass:CAMetalLayer.class]) {
+            ((CAMetalLayer *)self.surfaceView.layer).developerHUDProperties = nil;
+        }
+        layer.developerHUDProperties = visible ? @{@"mode": @"default"} : nil;
+        return YES;
+    }
+    return NO;
 }
 
 - (CGRect)shortcutArea {
@@ -229,6 +309,7 @@ static CGPoint lastCenterPoint;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (tableView == self.clientMenu) return sizeof(clientItems)/sizeof(clientItems[0]);
     return self.menuArray.count;
 }
 
@@ -240,12 +321,13 @@ static CGPoint lastCenterPoint;
     }
     cell.backgroundColor = UIColor.systemFillColor;
 
-    NSInteger row = indexPath.row;
+    NSInteger row = tableView == self.clientMenu ? clientItems[indexPath.row] : indexPath.row;
     cell.textLabel.text = row < 4 ? localize(self.menuArray[row], nil) : self.menuArray[row];
     cell.textLabel.adjustsFontSizeToFitWidth = YES;
-    cell.detailTextLabel.text = row == 4 ? @"F3 + B" : row == 5 ? @"Right Shift · mod" : nil;
+    cell.detailTextLabel.text = row == 4 ? @"F3 + B" : row == 5 ? @"Open Azalea features" :
+        row == 15 ? @"Requires a compatible client mod" : row == 8 && !isGrabbing ? @"Available in gameplay" : nil;
     BOOL enabled = (row == 6 && self.sprintLocked) || (row == 7 && self.sneakLocked) ||
-        (row == 8 && !CGAffineTransformIsIdentity(self.surfaceView.transform)) ||
+        (row == 8 && self.clientZoomed) ||
         (row == 9 && self.inputHUD && !self.inputHUD.hidden) ||
         (row == 10 && getPrefBool(@"video.performance_hud")) ||
         (row == 14 && [NSUserDefaults.standardUserDefaults boolForKey:@"azalea.client.enabled"]);
@@ -256,15 +338,21 @@ static CGPoint lastCenterPoint;
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:NO];
-    [self didSelectMenuItem:indexPath.row];
+    int item = (int)indexPath.row;
+    if (tableView == self.clientMenu) {
+        item = clientItems[item];
+        [self dismissClientMenu];
+    }
+    [self didSelectMenuItem:item];
 }
 
 - (void)releaseOverlayKeys {
     if (self.sprintLocked) AZLockKey(GLFW_KEY_LEFT_CONTROL, NO);
     if (self.sneakLocked) AZLockKey(GLFW_KEY_LEFT_SHIFT, NO);
     self.sprintLocked = self.sneakLocked = NO;
-    self.surfaceView.transform = CGAffineTransformIdentity;
+    [self setGameZoom:NO];
     [self.menuView reloadData];
+    [self.clientMenu reloadData];
 }
 
 - (void)didSelectMenuItem:(int)item {
@@ -292,9 +380,12 @@ static CGPoint lastCenterPoint;
             break;
         }
         case 5:
+            [self pressClientShortcut];
+            break;
+        case 15:
         case 11:
         case 12: {
-            int key = item == 5 ? GLFW_KEY_RIGHT_SHIFT : item == 11 ? GLFW_KEY_F5 : GLFW_KEY_F3;
+            int key = item == 15 ? GLFW_KEY_RIGHT_SHIFT : item == 11 ? GLFW_KEY_F5 : GLFW_KEY_F3;
             CallbackBridge_nativeSendKey(key, 0, 1, 0);
             CallbackBridge_nativeSendKey(key, 0, 0, 0);
             break;
@@ -308,8 +399,8 @@ static CGPoint lastCenterPoint;
             AZLockKey(GLFW_KEY_LEFT_SHIFT, self.sneakLocked);
             break;
         case 8:
-            if (isGrabbing) self.surfaceView.transform = CGAffineTransformIsIdentity(self.surfaceView.transform)
-                ? CGAffineTransformMakeScale(2, 2) : CGAffineTransformIdentity;
+            if (isGrabbing) [self setGameZoom:!self.clientZoomed];
+            else showDialog(@"2× zoom", @"Resume gameplay before zooming.");
             break;
         case 9:
             if (!self.inputHUD) {
@@ -323,16 +414,10 @@ static CGPoint lastCenterPoint;
             } else self.inputHUD.hidden = !self.inputHUD.hidden;
             break;
         case 10: {
-            if (@available(iOS 16, tvOS 16, *)) {
-                if ([self.surfaceView.layer isKindOfClass:CAMetalLayer.class]) {
-                    BOOL on = !getPrefBool(@"video.performance_hud");
-                    setPrefBool(@"video.performance_hud", on);
-                    ((CAMetalLayer *)self.surfaceView.layer).developerHUDProperties = on ? @{@"mode":@"default"} : nil;
-                    break;
-                }
-            }
-            showDialog(@"Metal FPS HUD", @"Requires a Metal surface on iOS 16 or later.");
-            return;
+            BOOL on = !getPrefBool(@"video.performance_hud");
+            if ([self applyMetalHUD:on]) setPrefBool(@"video.performance_hud", on);
+            else showDialog(@"Metal FPS HUD", @"Requires a Metal surface on iOS 16 or later.");
+            break;
         }
         case 13:
             [self showAppearance];

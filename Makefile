@@ -181,7 +181,9 @@ METHOD_MACHO = \
 		fi; \
 	done
 
-# Make sure everything is already available for use. Error if they require something
+# Rust-only builds and header regeneration do not require Xcode or JDK 8.
+ifneq ($(strip $(filter-out rust rust-header,$(or $(MAKECMDGOALS),all))),)
+# Check prerequisites for native builds.
 ifneq ($(call METHOD_DEPCHECK,cmake --version),1)
 $(error You need to install cmake)
 endif
@@ -227,6 +229,8 @@ endif
 
 ifndef SDKPATH
 $(error You need to specify SDKPATH to the path of iPhoneOS.sdk. The SDK version should be 14.0 or newer.)
+endif
+
 endif
 
 all: clean native java jre assets payload package dsym

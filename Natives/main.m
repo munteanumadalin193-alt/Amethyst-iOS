@@ -162,30 +162,25 @@ void init_redirectStdio() {
 
     /* create the logging thread */
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        static BOOL filteredSessionID;
         ssize_t rsize;
-        char buf[2048];
-        while((rsize = read(pfd[0], buf, sizeof(buf)-1)) > 0) {
-            if (rsize < 2048) {
+        char buf[8192];
+        while ((rsize = read(pfd[0], buf, sizeof(buf)-1)) > 0) {
+            @autoreleasepool {
                 buf[rsize] = '\0';
-            }
-            // Filter out Session ID here
-            int index;
-            if (!filteredSessionID) {
-                char *sessionStr = strstr(buf, "(Session ID is ");
-                if (sessionStr) {
-                    char *censorStr = "(Session ID is <censored>)\n\0";
-                    strcpy(sessionStr, censorStr);
+                char *session = strstr(buf, "(Session ID is ");
+                if (session) {
+                    snprintf(session, sizeof(buf) - (size_t)(session - buf), "(Session ID is <censored>)\n");
                     rsize = strlen(buf);
-                    filteredSessionID = true;
                 }
+                if (canAppendToLog) {
+                    [PLLogOutputView appendToLog:@(buf)];
+                }
+                // writeData makes the bytes visible to readers. Forcing a physical
+                // disk flush per pipe read can stall JVM stdout during a log burst.
+                [file writeData:[NSData dataWithBytes:buf length:rsize]];
             }
-            if (canAppendToLog) {
-                [PLLogOutputView appendToLog:@(buf)];
-            }
-            [file writeData:[NSData dataWithBytes:buf length:rsize]];
-            [file synchronizeFile];
         }
+        [file synchronizeFile];
         [file closeFile];
     });
 

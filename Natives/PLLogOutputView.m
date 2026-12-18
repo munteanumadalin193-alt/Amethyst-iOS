@@ -128,7 +128,7 @@ static PLLogOutputView* current;
         return;
     }
 
-    UIViewAnimationOptions opt = self.navController.view.hidden ? UIViewAnimationOptionCurveEaseOut : UIViewAnimationOptionCurveEaseIn;
+    if (self.navController.view.hidden) [self refreshLogTable];
     [UIView transitionWithView:self duration:0.4 options:UIViewAnimationOptionCurveEaseOut animations:^(void){
         CGRect frame = self.frame;
         frame.origin.y = self.navController.view.hidden ? 0 : frame.size.height;
@@ -139,33 +139,26 @@ static PLLogOutputView* current;
     }];
 }
 
-+ (void)_appendToLog:(NSString *)line {
-    if (line.length == 0) {
-        return;
+- (void)refreshLogTable {
+    [self.logTableView reloadData];
+    if (logLines.count) {
+        [self.logTableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:logLines.count-1 inSection:0]
+                                 atScrollPosition:UITableViewScrollPositionBottom animated:NO];
     }
+}
 
-    NSIndexPath *indexPath = [NSIndexPath indexPathForRow:logLines.count inSection:0];
-    [logLines addObject:line];
-    UIView.animationsEnabled = NO;
-    [current.logTableView beginUpdates];
-    [current.logTableView
-        insertRowsAtIndexPaths:@[indexPath]
-        withRowAnimation:UITableViewRowAnimationNone];
-    [current.logTableView endUpdates];
-    UIView.animationsEnabled = YES;
-
-    [current.logTableView 
-        scrollToRowAtIndexPath:indexPath
-        atScrollPosition:UITableViewScrollPositionBottom animated:NO];
++ (void)_appendToLog:(NSString *)line {
+    if (line.length) [logLines addObject:line];
 }
 
 + (void)appendToLog:(NSString *)string {
-    dispatch_async(dispatch_get_main_queue(), ^(void){
-        NSArray *lines = [string componentsSeparatedByCharactersInSet:
-            NSCharacterSet.newlineCharacterSet];
-        for (NSString *line in lines) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (NSString *line in [string componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
             [self _appendToLog:line];
         }
+        // Bound the live viewer independently of the full on-disk log.
+        if (logLines.count > 2000) [logLines removeObjectsInRange:NSMakeRange(0, logLines.count - 2000)];
+        if (!current.navController.view.hidden) [current refreshLogTable];
     });
 }
 
@@ -203,6 +196,7 @@ static PLLogOutputView* current;
         for (int i = (lines.count > 100) ? lines.count - 100 : 0; i < lines.count; i++) {
             [self _appendToLog:lines[i]];
         }
+        [current refreshLogTable];
 
         fatalErrorOccurred = YES;
     });

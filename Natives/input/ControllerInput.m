@@ -16,7 +16,7 @@
 #define DIRECTION_SOUTH_WEST 5
 //#define DIRECTION_SOUTH 6
 #define DIRECTION_SOUTH_EAST 7
-#define MOUSE_MAX_ACCELERATION 2
+static int lastLThumbDirection = -2;
 
 CFAbsoluteTime lastFrameTime;
 CGFloat lastXValue; // lastHorizontalValue
@@ -149,9 +149,8 @@ BOOL leftShiftHeld;
             return;
         }
 
-        static char lastLThumbDirection = -2;
-        char direction = -1;
-        if (xValue != 0 && yValue != 0) {
+        int direction = -1;
+        if (xValue != 0 || yValue != 0) {
             CGFloat degree = atan2f(yValue, xValue) * (180.0 / M_PI);
             if (degree < 0) {
                 degree += 360;
@@ -211,6 +210,11 @@ BOOL leftShiftHeld;
 
 + (void)resetLook {
     lastFrameTime = lastXValue = lastYValue = 0;
+    if (lastLThumbDirection >= 0) {
+        const int keys[] = {GLFW_KEY_W, GLFW_KEY_A, GLFW_KEY_S, GLFW_KEY_D};
+        for (int i = 0; i < 4; i++) CallbackBridge_nativeSendKey(keys[i], 0, 0, 0);
+    }
+    lastLThumbDirection = -2;
 }
 
 + (void)unregisterControllerCallbacks:(GCController *)controller {

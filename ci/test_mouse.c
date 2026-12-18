@@ -23,5 +23,13 @@ int main(void) {
     assert(events[4].button.type == 0x402 && !events[4].button.down && !p.mask);
     assert(AzaleaButton(&p, capture, 5, 1, true));
     assert(events[6].button.button == 3 && p.mask == 4);
-    puts("Passed SDL hover, left press, drag, release and right press");
+    assert(AzaleaButton(&p, capture, 5, 2, true));
+    assert(AzaleaMotion(&p, capture, 5, 14, -4, true));
+    assert(events[9].motion.state == 6);
+    assert(AzaleaButton(&p, capture, 5, 1, false));
+    assert(AzaleaMotion(&p, capture, 5, -1, 3, true));
+    assert(events[11].motion.state == 2);
+    assert(AzaleaButton(&p, capture, 5, 2, false));
+    assert(p.mask == 0);
+    puts("Passed SDL dragging and simultaneous right/middle holds during camera motion");
 }

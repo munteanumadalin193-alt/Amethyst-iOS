@@ -3,6 +3,7 @@
 // don't need the extra library or a running Java input thread.
 @protocol AzaleaPointerSink <NSObject>
 + (BOOL)acceptsText;
++ (int)creativeScreen;
 + (BOOL)submitX:(double)x y:(double)y button:(int)button down:(BOOL)down;
 + (int)mergeKeys:(unsigned char *)keys count:(int)n;
 + (void)releaseKeys;

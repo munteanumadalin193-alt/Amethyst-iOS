@@ -9,7 +9,11 @@ public final class AzaleaPointer {
     private static native void enable(boolean on);
     private static native void grab(boolean value);
     private Method keyPress, grabbed, textInput, scroll;
-    private Field keyboard;
+    private Field keyboard, gui;
+    private Method screen;
+    private Class<?> creativeInventory;
+    private int screenMode = -1;
+    private static native void creative(int mode);
     private Constructor<?> keyEvent;
     private boolean lastGrab;
     private final AtomicBoolean checking = new AtomicBoolean();
@@ -36,6 +40,14 @@ public final class AzaleaPointer {
             scroll = mouse.getType().getMethod("onScroll", long.class, double.class, double.class);
         } catch (NoSuchMethodException ignored) {
             // Earlier mouse handlers can still deliver clicks and motion.
+        }
+        try {
+            gui = game.getField("gui");
+            creativeInventory = Class.forName("net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen",
+                false, game.getClassLoader());
+            screen = gui.getType().getMethod("screen");
+        } catch (ReflectiveOperationException ignored) {
+            // Legacy games use cursor-grab state alone.
         }
         info = button.getConstructor(int.class, int.class);
         // Optional for earlier builds: keep the mouse operational if key APIs differ.
@@ -101,6 +113,15 @@ public final class AzaleaPointer {
                         lastGrab = now;
                         positioned = false;
                         grab(now);
+                    }
+                }
+                if (screen != null && (button == -4 || !lastGrab)) {
+                    try {
+                        int mode = creativeInventory.isInstance(screen.invoke(gui.get(game))) ? 1 : 0;
+                        if (mode != screenMode) creative(screenMode = mode);
+                    } catch (ReflectiveOperationException | NullPointerException unavailable) {
+                        screen = null;
+                        creative(-1);
                     }
                 }
                 if (button == -4) return;

@@ -41,6 +41,10 @@ int main(void) {
         assert(AZL_GetMouseFocus()==&mainWindow);
         assert(AZL_WaitEventTimeout(&e,1) && e.button.type==0x402);
         assert(!AZL_GetMouseState(&x,&y));
+        submit(@{@"wheel":@YES, @"x":@0, @"y":@(-2)});
+        assert(AZL_PollEvent(&e) && e.wheel.type == 0x403);
+        assert(e.wheel.y == -2 && e.wheel.integerY == -2);
+        assert(e.wheel.mouseX == 450 && e.wheel.mouseY == 180);
         assert(!AZL_PollEvent(&e) && polls==1);
         puts("Passed SDL game-side input delivery");
     }

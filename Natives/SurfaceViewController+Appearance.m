@@ -99,7 +99,7 @@
                 NSString *header = [NSString stringWithFormat:
                     @"--%@\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n%@\r\n"
                     @"--%@\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\n"
-                    @"Content-Type: image/png\r\n\r\n", boundary, model, boundary];
+                    @"Content-Type: image/png\r\n\r\n", boundary, model.uppercaseString, boundary];
                 NSMutableData *data = [[header dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
                 [data appendData:png];
                 [data appendData:[[NSString stringWithFormat:@"\r\n--%@--\r\n", boundary]

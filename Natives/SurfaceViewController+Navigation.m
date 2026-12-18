@@ -30,7 +30,8 @@ static UIView *menuSwipeView;
 
     self.menuArray = @[@"game.menu.force_close", @"game.menu.log_output", @"game.menu.custom_controls", @"Settings",
         @"Hitboxes", @"Client menu", @"Sprint lock", @"Sneak lock", @"2× zoom",
-        @"Keystrokes", @"Metal FPS HUD", @"Perspective", @"Debug screen", @"Skin & cape"];
+        @"Keystrokes", @"Metal FPS HUD", @"Perspective", @"Debug screen", @"Skin & cape",
+        @"Floating client button"];
 
     self.menuView = [[UITableView alloc] initWithFrame:CGRectMake(self.view.frame.size.width + 30.0, 0, 
         self.view.frame.size.width * 0.3 - 36.0 * 0.7, self.view.frame.size.height)];
@@ -50,6 +51,51 @@ static UIView *menuSwipeView;
     self.edgeGesture.edges = UIRectEdgeRight;
     self.edgeGesture.delegate = self;
     [self.touchView addGestureRecognizer:self.edgeGesture];
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.bounds = CGRectMake(0, 0, 48, 48);
+    button.layer.cornerRadius = 16;
+    button.backgroundColor = [UIColor.blackColor colorWithAlphaComponent:0.6];
+    button.tintColor = UIColor.whiteColor;
+    button.accessibilityLabel = @"Client menu";
+    button.accessibilityHint = @"Sends Right Shift to a compatible client mod. Drag to reposition.";
+    [button setImage:[UIImage systemImageNamed:@"gamecontroller.fill"] forState:UIControlStateNormal];
+    [button addTarget:self action:@selector(pressClientShortcut) forControlEvents:UIControlEventTouchUpInside];
+    [button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(moveClientShortcut:)]];
+    [self.rootView addSubview:button];
+    self.clientShortcut = button;
+    [self layoutClientShortcut];
+}
+
+- (void)pressClientShortcut {
+    CallbackBridge_nativeSendKey(GLFW_KEY_RIGHT_SHIFT, 0, 1, 0);
+    CallbackBridge_nativeSendKey(GLFW_KEY_RIGHT_SHIFT, 0, 0, 0);
+}
+
+- (CGRect)shortcutArea {
+    return CGRectInset(UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets), 26, 26);
+}
+
+- (void)layoutClientShortcut {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    self.clientShortcut.hidden = !isGrabbing || ![defaults boolForKey:@"azalea.client.enabled"];
+    CGRect area = [self shortcutArea];
+    CGPoint p = CGPointFromString([defaults stringForKey:@"azalea.client.position"] ?: @"{0, 0.32}");
+    self.clientShortcut.center = CGPointMake(area.origin.x + area.size.width*p.x,
+                                             area.origin.y + area.size.height*p.y);
+}
+
+- (void)moveClientShortcut:(UIPanGestureRecognizer *)sender {
+    CGRect area = [self shortcutArea];
+    if (CGRectIsEmpty(area)) return;
+    CGPoint point = [sender locationInView:self.rootView];
+    point.x = MAX(CGRectGetMinX(area), MIN(point.x, CGRectGetMaxX(area)));
+    point.y = MAX(CGRectGetMinY(area), MIN(point.y, CGRectGetMaxY(area)));
+    self.clientShortcut.center = point;
+    if (sender.state == UIGestureRecognizerStateEnded) {
+        CGPoint unit = CGPointMake((point.x-area.origin.x)/area.size.width,
+                                   (point.y-area.origin.y)/area.size.height);
+        [NSUserDefaults.standardUserDefaults setObject:NSStringFromCGPoint(unit) forKey:@"azalea.client.position"];
+    }
 }
 
 static CGPoint lastCenterPoint;
@@ -158,6 +204,12 @@ static CGPoint lastCenterPoint;
 }
 
 - (void)actionOpenNavigationMenu {
+    BOOL opening = self.menuView.hidden;
+    if (opening) {
+        self.menuView.hidden = NO;
+        [self.menuView layoutIfNeeded];
+    }
+    [self animateMenuScale:opening ? 0.7 : 1 duration:0.2];
 }
 
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures {
@@ -195,7 +247,8 @@ static CGPoint lastCenterPoint;
     BOOL enabled = (row == 6 && self.sprintLocked) || (row == 7 && self.sneakLocked) ||
         (row == 8 && !CGAffineTransformIsIdentity(self.surfaceView.transform)) ||
         (row == 9 && self.inputHUD && !self.inputHUD.hidden) ||
-        (row == 10 && getPrefBool(@"video.performance_hud"));
+        (row == 10 && getPrefBool(@"video.performance_hud")) ||
+        (row == 14 && [NSUserDefaults.standardUserDefaults boolForKey:@"azalea.client.enabled"]);
     cell.accessoryType = enabled ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 
     return cell;
@@ -284,10 +337,16 @@ static CGPoint lastCenterPoint;
         case 13:
             [self showAppearance];
             return;
+        case 14: {
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            [defaults setBool:![defaults boolForKey:@"azalea.client.enabled"] forKey:@"azalea.client.enabled"];
+            [self layoutClientShortcut];
+            break;
+        }
     }
     if (item >= 4) {
         [self.menuView reloadData];
-        [self animateMenuScale:1 duration:0.2];
+        if (!self.menuView.hidden) [self animateMenuScale:1 duration:0.2];
     }
 }
 

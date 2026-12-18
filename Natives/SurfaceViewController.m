@@ -301,6 +301,11 @@ static GameSurfaceView* pojavWindow;
     [self launchMinecraft];
 }
 
+- (void)viewSafeAreaInsetsDidChange {
+    [super viewSafeAreaInsetsDidChange];
+    [self layoutClientShortcut];
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     [self setNeedsUpdateOfPrefersPointerLocked];
@@ -372,7 +377,7 @@ static GameSurfaceView* pojavWindow;
     self.enableHotbarGestures = getPrefBool(@"control.gesture_hotbar");
     self.shouldTriggerHaptic = !getPrefBool(@"control.disable_haptics");
 
-    self.scrollPanGesture.enabled = self.enableMouseGestures;
+    self.scrollPanGesture.enabled = !isGrabbing && self.enableMouseGestures;
     self.doubleTapGesture.enabled = self.enableHotbarGestures;
     self.longPressGesture.minimumPressDuration = getPrefFloat(@"control.press_duration") / 1000.0;
 
@@ -470,6 +475,7 @@ static GameSurfaceView* pojavWindow;
 - (void)updateGrabState {
     [self releasePointerButtons];
     if (!isGrabbing) [self releaseOverlayKeys];
+    [self layoutClientShortcut];
     // Update cursor position
     if (isGrabbing == JNI_TRUE) {
         CGFloat screenScale = self.surfaceView.layer.contentsScale;
@@ -525,6 +531,9 @@ static GameSurfaceView* pojavWindow;
         [button addTarget:self action:@selector(executebtn_up_inside:) forControlEvents:UIControlEventTouchUpInside];
         [button addTarget:self action:@selector(executebtn_up_outside:) forControlEvents:UIControlEventTouchUpOutside];
 
+        if (!isSwipeable) {
+            [button addTarget:self action:@selector(cancelMouseControl:) forControlEvents:UIControlEventTouchCancel];
+        }
         if (isSwipeable) {
             UIPanGestureRecognizer *panRecognizerButton = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(executebtn_swipe:)];
             panRecognizerButton.delegate = self;
@@ -674,7 +683,10 @@ static GameSurfaceView* pojavWindow;
             return;
         }
 
-        if (_swipe.active && !isGrabbing) return;
+        if (_swipe.active && !isGrabbing) {
+            lastVirtualMousePoint = locationInView;
+            return;
+        }
         if (touchEvent == self.primaryTouch) {
             if ([self isTouchInactive:self.primaryTouch]) return; // FIXME: should be? ACTION_UP will never be sent
             if (event == ACTION_MOVE && isGrabbing) {
@@ -902,7 +914,10 @@ static GameSurfaceView* pojavWindow;
     if (gesture.numberOfTouches > 1) return YES;
     // Keep horizontal drags, long-press item moves and virtual mouse motion.
     CGPoint v = [self.scrollPanGesture velocityInView:self.rootView];
-    return !virtualMouseEnabled && self.longPressGesture.state == UIGestureRecognizerStatePossible &&
+    Class<AzaleaPointerSink> sink = (Class<AzaleaPointerSink>)NSClassFromString(@"AzaleaGamePointer");
+    int mode = [sink respondsToSelector:@selector(creativeScreen)] ? [sink creativeScreen] : -1;
+    return (mode == 1 || (mode < 0 && !virtualMouseEnabled)) &&
+        self.longPressGesture.state == UIGestureRecognizerStatePossible &&
         fabs(v.y) > 1.5 * fabs(v.x);
 }
 
@@ -1016,7 +1031,7 @@ static GameSurfaceView* pojavWindow;
                     break;
 
                 case SPECIALBTN_MENU:
-                    if (!held) {
+                    if (!held && !sender.showsMenuAsPrimaryAction) {
                         [self actionOpenNavigationMenu];
                     }
                     break;
@@ -1090,6 +1105,18 @@ static GameSurfaceView* pojavWindow;
 
     if(self.shouldTriggerHaptic) {
         [self.lightHaptic impactOccurred];
+    }
+}
+
+- (void)cancelMouseControl:(ControlButton *)sender {
+    // Avoid toggling unrelated actions or releasing intentionally latched controls.
+    if (sender.savedBackgroundColor) return;
+    for (NSNumber *code in sender.properties[@"keycodes"]) {
+        switch (code.intValue) {
+            case SPECIALBTN_MOUSEPRI: AZButton(AZControl, GLFW_MOUSE_BUTTON_LEFT, NO); break;
+            case SPECIALBTN_MOUSESEC: AZButton(AZControl, GLFW_MOUSE_BUTTON_RIGHT, NO); break;
+            case SPECIALBTN_MOUSEMID: AZButton(AZControl, GLFW_MOUSE_BUTTON_MIDDLE, NO); break;
+        }
     }
 }
 

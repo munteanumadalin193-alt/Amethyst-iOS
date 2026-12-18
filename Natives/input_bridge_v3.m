@@ -31,6 +31,8 @@
 jint (*orig_ProcessImpl_forkAndExec)(JNIEnv *env, jobject process, jint mode, jbyteArray helperpath, jbyteArray prog, jbyteArray argBlock, jint argc, jbyteArray envBlock, jint envc, jbyteArray dir, jintArray std_fds, jboolean redirectErrorStream);
 jlong (*orig_ProcessHandleImpl_isAlive0)(JNIEnv *env, jclass clazz, jlong jpid);
 
+static jlong keyBufferSize;
+
 NSString* processPath(NSString* path) {
     if ([path hasPrefix:@"file:"]) {
         path = [path substringFromIndex:5].stringByRemovingPercentEncoding;
@@ -218,6 +220,7 @@ void JNI_OnLoadGLFW() {
     jfieldID field_keyDownBuffer = (*runtimeJNIEnvPtr)->GetStaticFieldID(runtimeJNIEnvPtr, vmGlfwClass, "keyDownBuffer", "Ljava/nio/ByteBuffer;");
     jobject keyDownBufferJ = (*runtimeJNIEnvPtr)->GetStaticObjectField(runtimeJNIEnvPtr, vmGlfwClass, field_keyDownBuffer);
     keyDownBuffer = (*runtimeJNIEnvPtr)->GetDirectBufferAddress(runtimeJNIEnvPtr, keyDownBufferJ);
+    keyBufferSize = (*runtimeJNIEnvPtr)->GetDirectBufferCapacity(runtimeJNIEnvPtr, keyDownBufferJ);
 }
 
 jint JNI_OnLoad(JavaVM* vm, void* reserved) {
@@ -592,7 +595,8 @@ static void sendResolvedKey(int key, int scancode, int action, int mods) {
     }
     if (AzaleaSubmit(key, mods, -2, action != 0)) return;
     if (GLFW_invoke_Key && isInputReady) {
-        keyDownBuffer[MAX(0, key-31)]=(jbyte)action;
+        jlong slot = MAX(0, (jlong)key - 31);
+        if (keyDownBuffer && slot < keyBufferSize) keyDownBuffer[slot] = (jbyte)action;
         if (mods == 0) {
             mods = getKeyModifiers(key, action);
         }

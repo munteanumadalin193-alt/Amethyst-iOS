@@ -509,7 +509,7 @@ public class GLFW
     private static double mGLFWInitialTime;
 
     private static ArrayMap<Long, GLFWWindowProperties> mGLFWWindowMap;
-    public static final ByteBuffer keyDownBuffer = ByteBuffer.allocateDirect(317);
+    public static final ByteBuffer keyDownBuffer = ByteBuffer.allocateDirect(GLFW_KEY_LAST - 31 + 1);
     public static long mainContext = 0;
 
     static {
@@ -1117,6 +1117,7 @@ public class GLFW
     }
 
     public static int glfwGetKey(@NativeType("GLFWwindow *") long window, int key) {
+        if (key < 0 || key > GLFW_KEY_LAST) return GLFW_RELEASE;
         return keyDownBuffer.get(Math.max(0, key-31));
     }
 

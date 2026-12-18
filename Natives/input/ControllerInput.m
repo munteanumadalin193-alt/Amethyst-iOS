@@ -17,6 +17,7 @@
 //#define DIRECTION_SOUTH 6
 #define DIRECTION_SOUTH_EAST 7
 static int lastLThumbDirection = -2;
+static int activeBindings[GLFW_GAMEPAD_BUTTON_RIGHT_TRIGGER + 1];
 
 CFAbsoluteTime lastFrameTime;
 CGFloat lastXValue; // lastHorizontalValue
@@ -41,18 +42,20 @@ BOOL leftShiftHeld;
 }
 
 + (void)sendKeyEvent:(int)controllerKeycode pressed:(BOOL)pressed {
-    int keycode = GLFW_KEY_UNKNOWN;
-    __block NSMutableDictionary *mapping;
-    if (isGrabbing) {
-        mapping = gameMap;
-    } else {
-        mapping = menuMap;
-    }
-    
-    for (NSMutableDictionary *buttonDict in mapping) {
-        if(controllerKeycode == [buttonDict[@"gamepad_button"] intValue]) {
-            keycode = [buttonDict[@"keycode"] intValue];
+    if (controllerKeycode < 0 || controllerKeycode > (GLFW_GAMEPAD_BUTTON_RIGHT_TRIGGER)) return;
+    // The menu can open between button-down and button-up.
+    int keycode = activeBindings[controllerKeycode];
+    if (pressed) {
+        if (keycode != GLFW_KEY_UNKNOWN) return;
+        for (NSDictionary *entry in (isGrabbing ? gameMap : menuMap)) {
+            if (controllerKeycode == [entry[@"gamepad_button"] intValue]) {
+                keycode = [entry[@"keycode"] intValue];
+                break;
+            }
         }
+        activeBindings[controllerKeycode] = keycode;
+    } else {
+        activeBindings[controllerKeycode] = GLFW_KEY_UNKNOWN;
     }
 
     switch (keycode) {
@@ -215,6 +218,14 @@ BOOL leftShiftHeld;
         for (int i = 0; i < 4; i++) CallbackBridge_nativeSendKey(keys[i], 0, 0, 0);
     }
     lastLThumbDirection = -2;
+    for (int i = 0; i <= (GLFW_GAMEPAD_BUTTON_RIGHT_TRIGGER); i++) {
+        int key = activeBindings[i];
+        activeBindings[i] = GLFW_KEY_UNKNOWN;
+        if (key > 0) {
+            if (key == GLFW_KEY_LEFT_SHIFT) leftShiftHeld = NO;
+            CallbackBridge_nativeSendKey(key, 0, 0, 0);
+        }
+    }
 }
 
 + (void)unregisterControllerCallbacks:(GCController *)controller {

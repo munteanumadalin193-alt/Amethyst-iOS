@@ -4,7 +4,7 @@ import java.io.*;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.IllegalClassFormatException;
 import java.lang.instrument.Instrumentation;
-import java.lang.reflect.InvocationTargetException;
+import java.nio.ByteBuffer;
 import java.security.ProtectionDomain;
 
 public class PatchJNAAgent implements ClassFileTransformer {
@@ -13,6 +13,14 @@ public class PatchJNAAgent implements ClassFileTransformer {
         byte[] transformeredByteCode = classfileBuffer;
         if ("com/mojang/blaze3d/platform/SDLEventHandler".equals(className) && Boolean.getBoolean("azalea.gameMouse")) {
             AzaleaPointer.start(loader);
+        }
+        if ("com/mojang/renderpearl/backend/vulkan/DescriptorPool".equals(className)
+                && Boolean.getBoolean("azalea.oitPool")) {
+            try {
+                return patchDescriptorPool(classfileBuffer);
+            } catch (IOException | RuntimeException e) {
+                System.err.println("PatchJNAAgent: OIT pool unchanged, disable Improved Transparency: " + e);
+            }
         }
         if ("com/mojang/blaze3d/platform/MacosUtil".equals(className)) {
             try {
@@ -36,30 +44,78 @@ public class PatchJNAAgent implements ClassFileTransformer {
     }
 
 
+    // Keep the original constants byte-for-byte. Record offsets when a method reference
+    // needs to be resolved, including forward references and double-slot entries.
+    private static String[] readConstants(DataInputStream in, int size, int count, int[] offsets) throws IOException {
+        String[] utf = new String[count];
+        for (int i = 1; i < count; i++) {
+            if (offsets != null) offsets[i] = size - in.available();
+            int tag = in.readUnsignedByte();
+            switch (tag) {
+                case 1: utf[i] = in.readUTF(); break;
+                case 3: case 4: case 9: case 10: case 11: case 12: case 17: case 18:
+                    in.readInt(); break;
+                case 5: case 6: in.readLong(); i++; break;
+                case 7: case 8: case 16: case 19: case 20:
+                    in.readUnsignedShort(); break;
+                case 15: in.readUnsignedByte(); in.readUnsignedShort(); break;
+                default: throw new IOException("Unknown constant pool tag " + tag);
+            }
+        }
+        return utf;
+    }
+
+    // Redirect only the static pool-size allocator. Keeping the descriptor and
+    // instruction lengths identical preserves stack maps and Fabric transformations.
+    private static byte[] patchDescriptorPool(byte[] original) throws IOException {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(original));
+        in.readLong(); // magic and class version
+        int count = in.readUnsignedShort();
+        if (count > 65533) throw new IOException("Constant pool full");
+        int[] offsets = new int[count];
+        String[] utf = readConstants(in, original.length, count, offsets);
+        ByteBuffer data = ByteBuffer.wrap(original);
+        int ref = -1;
+        for (int i = 1; i < count; i++) {
+            int pos = offsets[i];
+            if (pos == 0 || data.get(pos) != 10) continue; // CONSTANT_Methodref
+            int owner = offsets[data.getChar(pos + 1)];
+            int signature = offsets[data.getChar(pos + 3)];
+            if ("org/lwjgl/vulkan/VkDescriptorPoolSize".equals(utf[data.getChar(owner + 1)])
+                    && "calloc".equals(utf[data.getChar(signature + 1)])
+                    && "(ILorg/lwjgl/system/MemoryStack;)Lorg/lwjgl/vulkan/VkDescriptorPoolSize$Buffer;"
+                        .equals(utf[data.getChar(signature + 3)])) {
+                if (ref != -1) throw new IOException("Ambiguous pool allocator");
+                ref = pos;
+            }
+        }
+        if (ref == -1) throw new IOException("Pool allocator not found");
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream(original.length + 64);
+        DataOutputStream out = new DataOutputStream(buffer);
+        int end = original.length - in.available();
+        out.write(original, 0, 8);
+        out.writeShort(count + 2);
+        out.write(original, 10, ref + 1 - 10);
+        out.writeShort(count); // point the Methodref at our new CONSTANT_Class
+        out.write(original, ref + 3, end - (ref + 3));
+        out.writeByte(7);
+        out.writeShort(count + 1);
+        out.writeByte(1);
+        out.writeUTF("net/kdt/patchjna/AzaleaDescriptorPool");
+        out.write(original, end, in.available());
+        System.out.println("PatchJNAAgent: installed 26.4 Vulkan OIT pool fix");
+        return buffer.toByteArray();
+    }
+
     // Replace only the desktop menu operation with a valid empty void method.
     private static byte[] patchMacosMenu(byte[] original) throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(original));
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(buffer);
-        out.writeInt(in.readInt());
-        out.writeInt(in.readInt());
+        in.readLong();
         int count = in.readUnsignedShort();
-        out.writeShort(count);
-        String[] utf = new String[count];
-        for (int i = 1; i < count; i++) {
-            int tag = in.readUnsignedByte();
-            out.writeByte(tag);
-            switch (tag) {
-                case 1: utf[i] = in.readUTF(); out.writeUTF(utf[i]); break;
-                case 3: case 4: case 9: case 10: case 11: case 12: case 17: case 18:
-                    out.writeInt(in.readInt()); break;
-                case 5: case 6: out.writeLong(in.readLong()); i++; break;
-                case 7: case 8: case 16: case 19: case 20:
-                    out.writeShort(in.readUnsignedShort()); break;
-                case 15: out.writeByte(in.readUnsignedByte()); out.writeShort(in.readUnsignedShort()); break;
-                default: throw new IOException("Unknown constant pool tag " + tag);
-            }
-        }
+        String[] utf = readConstants(in, original.length, count, null);
+        out.write(original, 0, original.length - in.available());
         for (int i = 0; i < 3; i++) out.writeShort(in.readUnsignedShort());
         int interfaces = in.readUnsignedShort();
         out.writeShort(interfaces);

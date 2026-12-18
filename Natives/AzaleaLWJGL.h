@@ -15,6 +15,14 @@ static inline BOOL AzaleaNeedsModernLWJGL(id target) {
         [version rangeOfString:@"(^|-)26[.][0-9]+" options:NSRegularExpressionSearch].location != NSNotFound;
 }
 
+// 26.4's RenderPearl pool omits input attachments used by the OIT subpasses.
+static inline BOOL AzaleaNeedsOitPool(id target) {
+    if (![target isKindOfClass:NSDictionary.class]) return NO;
+    NSString *version = target[@"inheritsFrom"] ?: target[@"id"];
+    return [version isKindOfClass:NSString.class] &&
+        ([version isEqualToString:@"26.4"] || [version hasSuffix:@"-26.4"]);
+}
+
 static inline NSString *AzaleaClasspath(NSString *libs, BOOL modern) {
     NSString *version = modern ? @"341" : @"333";
     NSString *jar = [NSString stringWithFormat:@"%@/lwjgl-%@/lwjgl.jar", libs, version];

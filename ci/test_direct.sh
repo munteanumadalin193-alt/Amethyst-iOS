@@ -125,3 +125,4 @@ xcrun --sdk macosx clang -fobjc-arc -framework Foundation -dynamiclib \
     Natives/AzaleaGamePointer.m "$work/submit.m" -o "$work/libAzaleaPointer.dylib"
 "$JAVA_HOME/bin/javac" -d "$work/classes" "$work"/*.java
 "$JAVA_HOME/bin/java" "-javaagent:$1" -Dazalea.gameMouse=true "-Djava.library.path=$work" -cp "$work/classes" net.minecraft.client.Minecraft
+bash ci/test_descriptor_pool.sh "$1"

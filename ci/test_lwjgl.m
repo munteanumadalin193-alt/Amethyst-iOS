@@ -6,6 +6,13 @@ int main(int argc, char **argv) {
         NSDictionary *fabric = @{@"id": @"fabric-loader-0.20.1-26.4"};
         NSDictionary *inherited = @{@"id": @"custom", @"inheritsFrom": @"26.4"};
         NSDictionary *manifest = @{@"libraries": @[@{@"name": @"org.lwjgl:lwjgl-spvc:3.4.3-mojang", @"skip": @YES}]};
+        assert(AzaleaNeedsOitPool(fabric));
+        assert(AzaleaNeedsOitPool(inherited));
+        assert(AzaleaNeedsOitPool(@{@"id": @"26.4"}));
+        assert(!AzaleaNeedsOitPool(@{@"id": @"26.40"}));
+        assert(!AzaleaNeedsOitPool(@{@"id": @"fabric-loader-0.20.1-26.4.1"}));
+        assert(!AzaleaNeedsOitPool(@{@"id": @"custom-26.4", @"inheritsFrom": @"1.21.4"}));
+        assert(!AzaleaNeedsOitPool(@"installer.jar"));
         assert(AzaleaNeedsModernLWJGL(fabric));
         assert(AzaleaNeedsModernLWJGL(inherited));
         assert(AzaleaNeedsModernLWJGL(manifest));

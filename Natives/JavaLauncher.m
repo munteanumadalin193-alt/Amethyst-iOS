@@ -297,6 +297,9 @@ int launchJVM(NSString *username, id launchTarget, int width, int height, int mi
         margv[++margc] = "-Dorg.lwjgl.spvc.libname=spirv-cross-c-shared.0";
         margv[++margc] = "-Dorg.lwjgl.sdl.libname=AzaleaSDL";
         margv[++margc] = "-Dazalea.gameMouse=true";
+        // Desktop kqueue JNI binaries cannot be loaded in the iOS sandbox.
+        // Use the JDK socket transport for remote connections.
+        margv[++margc] = "-Dio.netty.transport.noNative=true";
         if (AzaleaNeedsOitPool(launchTarget)) {
             margv[++margc] = "-Dazalea.oitPool=true";
         }

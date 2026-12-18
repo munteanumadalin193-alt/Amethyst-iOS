@@ -78,16 +78,18 @@ public class PojavLauncher {
         MinecraftAccount account = MinecraftAccount.load(args[0]);
         JMinecraftVersionList.Version version = Tools.getVersionInfo(args[1]);
         System.out.println("Launching Minecraft " + version.id);
-        String configPath;
-        if (version.logging != null) {
-            if (version.logging.client.file.id.equals("client-1.12.xml")) {
-                configPath = Tools.DIR_BUNDLE + "/log4j-rce-patch-1.12.xml";
-            } else if (version.logging.client.file.id.equals("client-1.7.xml")) {
-                configPath = Tools.DIR_BUNDLE + "/log4j-rce-patch-1.7.xml";
+        if (version.logging != null && version.logging.client != null && version.logging.client.file != null) {
+            String id = version.logging.client.file.id;
+            File config;
+            if ("client-1.12.xml".equals(id)) {
+                config = new File(Tools.DIR_BUNDLE, "log4j-rce-patch-1.12.xml");
+            } else if ("client-1.7.xml".equals(id)) {
+                config = new File(Tools.DIR_BUNDLE, "log4j-rce-patch-1.7.xml");
             } else {
-                configPath = Tools.DIR_GAME_NEW + "/" + version.logging.client.file.id;
+                config = new File(Tools.DIR_GAME_NEW, id == null ? "" : new File(id).getName());
+                if (!config.isFile()) config = new File(Tools.DIR_BUNDLE, "azalea-log4j.xml");
             }
-            System.setProperty("log4j.configurationFile", configPath);
+            if (config.isFile()) System.setProperty("log4j.configurationFile", config.toURI().toASCIIString());
         }
 
         Tools.launchMinecraft(account, version);

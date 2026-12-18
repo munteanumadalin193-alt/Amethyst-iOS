@@ -1,4 +1,5 @@
 """Check the full SideStore package before uploading it."""
+from io import BytesIO
 import plistlib
 import struct
 import sys
@@ -20,7 +21,13 @@ def validate(path):
         for flag in (b"-Djna.boot.library.path=", b"-Djna.noclasspath=true"):
             if flag not in executable:
                 raise ValueError("Missing JNA startup configuration")
-        required = [info["CFBundleExecutable"], "libs/launcher.jar", "libs/lwjgl-333/lwjgl.jar",
+        for flag in (b"-Dio.netty.transport.noNative=true", b"pressClientShortcut", b"layoutClientMenu", b"setGameZoom:"):
+            if flag not in executable:
+                raise ValueError(f"Missing launcher feature: {flag!r}")
+        with ZipFile(BytesIO(archive.read(root + "libs/patchjna_agent.jar"))) as agent:
+            if not agent.read("net/kdt/patchjna/AzaleaJoin.class").startswith(b"\xca\xfe\xba\xbe"):
+                raise ValueError("Missing join diagnostics")
+        required = [info["CFBundleExecutable"], "azalea-log4j.xml", "libs/launcher.jar", "libs/lwjgl-333/lwjgl.jar",
                     "libs/lwjgl-341/lwjgl.jar", "LWJGL-Notices.txt",
                     "Frameworks/libspirv-cross-c-shared.0.dylib",
                     "Frameworks/libmobileglues.dylib", "JNA-Licenses.txt"]

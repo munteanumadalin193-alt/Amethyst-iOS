@@ -21,5 +21,6 @@ public final class KeyEvent {
     }
 }
 JAVA
-javac -d "$work/classes" JavaApp/src/patchjna_agent/net/kdt/patchjna/AzaleaPointer.java ci/PointerSmoke.java "$work/KeyEvent.java"
+javac -d "$work/classes" JavaApp/src/patchjna_agent/net/kdt/patchjna/{AzaleaPointer,AzaleaJoin}.java ci/PointerSmoke.java ci/JoinSmoke.java "$work/KeyEvent.java"
 java -cp "$work/classes" net.kdt.patchjna.PointerSmoke
+java -cp "$work/classes" net.kdt.patchjna.JoinSmoke

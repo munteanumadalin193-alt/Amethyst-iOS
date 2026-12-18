@@ -13,6 +13,7 @@ public final class AzaleaPointer {
     private Method screen;
     private Class<?> creativeInventory;
     private int screenMode = -1;
+    private final AzaleaJoin join = new AzaleaJoin();
     private static native void creative(int mode);
     private Constructor<?> keyEvent;
     private boolean lastGrab;
@@ -97,7 +98,10 @@ public final class AzaleaPointer {
     void submit(double u, double v, int button, boolean down, int mods) throws ReflectiveOperationException {
         Object game = instance.invoke(null);
         if (game == null) return;
-        if (button == -4 && !checking.compareAndSet(false, true)) return;
+        if (button == -4 && !checking.compareAndSet(false, true)) {
+            join.checkExecutor(System.nanoTime());
+            return;
+        }
         execute.invoke(game, (Runnable)() -> {
             if (button == -4) checking.set(false);
             if (stopped) return;
@@ -117,7 +121,9 @@ public final class AzaleaPointer {
                 }
                 if (screen != null && (button == -4 || !lastGrab)) {
                     try {
-                        int mode = creativeInventory.isInstance(screen.invoke(gui.get(game))) ? 1 : 0;
+                        Object current = screen.invoke(gui.get(game));
+                        join.sample(current, System.nanoTime());
+                        int mode = creativeInventory.isInstance(current) ? 1 : 0;
                         if (mode != screenMode) creative(screenMode = mode);
                     } catch (ReflectiveOperationException | NullPointerException unavailable) {
                         screen = null;
@@ -165,7 +171,6 @@ public final class AzaleaPointer {
                 if (button >= 0) {
                     int code = button == 1 ? 3 : button == 2 ? 2 : button + 1;
                     click.invoke(target, id, info.newInstance(code, mods), down ? 1 : 0);
-                    System.out.println("[AzaleaPointer] onButton " + code + " down=" + down + " at " + x + "," + y);
                 }
             } catch (ReflectiveOperationException error) {
                 stopped = true;
